@@ -59,6 +59,10 @@ row), which is GPL-2.0 WITH Linux-syscall-note.
                "techniques": ["T1537"], "product": "aws", "why": "..."}]}
 ```
 
+An entry for a file that no yml names has another form (the section "Files that no
+yml names"): `unnamed` with the reason, the technique of its folder, and no
+`sourcetype`.
+
 - `id` is `<technique>/<directory>/<file stem>` of the path. The gate refuses an
   entry whose id is not the id of its path, and two entries of the same bytes (list
   one entry; `aliases` holds the other paths).
@@ -115,49 +119,108 @@ A dataset is in scope when a yml names it, the yml names the folder technique of
 rule, and the file is a log of the product of that rule. The report also scores each
 rule on each pinned dataset of its log source of another technique (the benign view,
 roadmap item R3c; [`../README.md`](../README.md#external-records-splunkattack_data)).
-A file that no yml names has no entry: the report reads it only after the owner pins
-it (the next section).
+A file that no yml names is in scope for the benign view only, with an `unnamed`
+entry (the next section).
 
 ## Files that no yml names
 
-Roadmap item R3c scores each rule on the files that no yml names too, but such a file
-needs an entry in `SOURCES.json` first, and a new pin is a decision of the owner
-(`AGENTS.md`, "Boundaries"). This list is a proposal; it waits for the owner. It comes
-from the tree of `splunk/attack_data` at the pinned commit `4b19e4b6` (read on
-2026-11-21 with a blobless clone; the sha256 and the size are those of the Git LFS
-pointer, and the format and the records are what `--draft` found in the file):
+Some files of `splunk/attack_data` are in a technique folder, and no yml names them.
+Roadmap item R3c scores each rule on these files too. The owner decided on
+2026-11-29 which of them are pinned, and the form of their entries.
 
-| Path under `datasets/attack_techniques/` | Size | sha256 | What `--draft` found |
-|------|-----:|--------|----------------------|
-| `T1485/decommissioned_buckets/cloudtrail.json` | 13365 | `ef07feb9a4350482e319a4bda9724fd36c452b0e7a19ef8c8dc7dfbf7e5fc38f` | `cloudtrail-json`, 8 records, each event two times |
-| `T1490/aws_bucket_version/cloudtrail.json` | 4394 | `1abe5a2bb8f10e54253ada63d4a6ecee62faf4969bb6df93181e5f1fa19ff8b6` | `cloudtrail-json`, 2 records, one event two times |
-| `T1556.006/aws_new_mfa_method_registered_for_user/cloudtrail.json` | 2025 | `3947a363443b869c10b890febe58c27a75bd1208b729a35b02e05eb328d97617` | `cloudtrail-json`, 2 records |
-| `T1621/aws_mfa_disabled/cloudtrail.json` | 1905 | `e2c27d7f359285c133610b966062534315ca9dddd9aa383172ace47a5da3f34a` | `cloudtrail-json`, 2 records |
-| `T1185/aws_concurrent_sessions_from_different_ips/cloudtrail.json` | 2068 | `cf948583b0a978481ca3033c2d095ff4793b16c697a6de100dec18271067fad3` | `cloudtrail-json`, 2 records |
-| `T1548.003/linux_auditd_sudoers_access/linux_path_sudoers.log` | 660 | `66ddf50daa9a4e2fab2548e98f7a82cc9bd3c78d04789f7e5afa1ba54cd66de8` | auditd PATH records in the form of `ausearch -i`: not raw |
-| `T1548.003/linux_audited_doas_conf/linux_audited_doas_conf.log` | 1563 | `99a60c16d268a57a2489ec6bba718aaf95694b29cb01beddd3e2ca71277571b9` | raw auditd, PATH records only: no SYSCALL record |
-| `T1098.004/linux_auditd_nopasswd/linux_path_ssh_config.log` | 227 | `8bba8bf433dc7a54aa26411092ecc6946e635fd282bffa63f36c2076246bba9c` | auditd PATH record, `ausearch -i` form: not raw |
-| `T1574.006/linux_auditd_preload_file/linux_path_preload.log` | 227 | `81fb829014c6a0a08024a304c9f25ae5380054b5060e3768ffeb31b664566d08` | auditd PATH record, `ausearch -i` form: not raw |
-| `T1053.003/linux_auditd_cron_file_audited/linux_path_cron.log` | 10247 | `eca54b2aecb6a55dd1b57437c99fe106d631e2fa7515a005893bdb2d66f96f63` | auditd PATH records, `ausearch -i` form: not raw |
-| `T1546.004/linux_auditd_unix_shell_mod_config/linux_path_profile_d.log` | 655 | `c232815151609ba6854ae5e90b08ee8bfb83cf2c75ea783ac28986f92b9d1cba` | auditd PATH records, `ausearch -i` form: not raw |
-| `T1569.002/linux_service_start/linux_service_start.log` | 4630 | `5c9707fa41038c245ad99e63f99e4b7a37dc07dbd2cd0850186b2e0b06d77533` | raw auditd, PROCTITLE records only: no SYSCALL record |
-| `T1053.006/linux_services_restart/linux_services_restart.log` | 3991 | `c7197302320faf7e2574f6683327793c13c652be665ba4487f88a6521a230b54` | raw auditd, PROCTITLE records only: no SYSCALL record |
+**The form.** An entry of `datasets` or of `excluded` with the key `unnamed`:
 
-- The five CloudTrail files are native records. Each can be a dataset entry; its `yml`
-  is the yml of its directory, which does not name the file, so the entry needs a form
-  that the report accepts for a file that no yml names (today `check_yml()` refuses it).
-  That form is a change of the gate and of `SOURCES.json`: the owner decides both.
-  A probe at the pin found two rules that fire on `T1485/decommissioned_buckets/cloudtrail`:
-  `T1537/aws_resource_policy_made_public.yml` (lines 3 and 4, a public bucket policy) and
-  `T1537/aws_s3_block_public_access_disabled.yml` (lines 5 and 6). These are the
-  "bucket-decommission capture" of design 4.3. No rule fired on the other four.
-- The eight auditd files are the "8 auditd files that no yml names" of the R3 survey.
-  None holds a raw SYSCALL record, which is what the auditd rules read, so they go to
-  `excluded` with that reason, or stay out.
-- Not in the list: the other files that no yml names hold no native record of a log
-  source of the rules (Sysmon for Linux, OCSF of Amazon Security Lake, GitHub, Splunk
-  audit trails, Windows). The search was by path and file name: it found no unnamed
-  Azure, Kubernetes or GCP file.
+```json
+{"id": "T1485/decommissioned_buckets/cloudtrail",
+ "path": "datasets/attack_techniques/T1485/decommissioned_buckets/cloudtrail.json",
+ "sha256": "<64 hex>", "size": 13365, "format": "cloudtrail-json", "records": 8,
+ "techniques": ["T1485"],
+ "yml": "datasets/attack_techniques/T1485/decommissioned_buckets/decommissioned_buckets.yml",
+ "yml_sha256": "<64 hex>",
+ "unnamed": "Native CloudTrail records of ... The yml of the directory names only ..."}
+```
+
+- `unnamed` is the reason: what the file is, and what the yml of its directory names
+  in its place. `--lint` refuses an empty reason and one that starts with `TODO`.
+- `techniques` is the technique of the folder of the file and nothing more (`--lint`).
+  No yml gives the file a technique, so this is the name of a place, not a statement
+  that the file shows the technique.
+- The entry holds no `sourcetype` and no `procedure`: no yml gives the file one
+  (`--lint` refuses the two keys, and it still wants them as before on an entry
+  without `unnamed`).
+- `yml` and `yml_sha256` name a yml of the directory of the file (`--lint` refuses a
+  yml of another directory). A dataset entry must have them; an excluded entry can.
+  The report reads that yml from the origin, checks its sha256, and fails (exit 2)
+  when the yml names the file: such a file needs an entry without `unnamed`, with the
+  techniques and the sourcetype that the yml gives. Without that check, the word
+  `unnamed` could take a dataset away from the rules of its technique.
+- All other checks of an entry stay: the id of the path, the sha256 and the size, one
+  entry for the same bytes, the format and the record count.
+
+The check reads the one yml of the entry. It does not prove that no other yml of the
+repository names the file: the owner reviews that (`.github/CODEOWNERS`), from the
+tree at the pinned commit. `--draft` prints a draft of this form, with a `TODO`
+reason, when the yml that it is given does not name the file.
+
+**What the gate does with such a file.** It makes no pair by technique: no rule must
+fire on it, also not a rule whose folder is the folder of the file. A same-technique
+pair says "the rule must fire, or a declaration says why not", and that needs a yml
+that says what the file shows. So only the benign view reads the file: a hit is a
+`BENIGN-VIEW` row with `[no yml names the file; its folder: <technique>; ...]`, for a
+human to triage. A `fire` declaration makes a pair, as for a dataset of another
+technique; a `quiet`, `n/a` or `known-miss` declaration is `STALE` (it changes
+nothing). An excluded file that no yml names gives one row, `EXCLUDED  the benign
+view on <id>`, and no `EXCLUDED` row of a rule.
+
+**The pinned files** (`datasets`; the commit `4b19e4b6`, read on 2026-11-29). All are
+native CloudTrail records, one for each line:
+
+| Path under `datasets/attack_techniques/` | Size | sha256 | Records | The yml names in its place |
+|------|-----:|--------|--------:|----------------------------|
+| `T1485/decommissioned_buckets/cloudtrail.json` | 13365 | `ef07feb9a4350482e319a4bda9724fd36c452b0e7a19ef8c8dc7dfbf7e5fc38f` | 8 (4 events, each two times) | `web_cloudfront_access.log` |
+| `T1490/aws_bucket_version/cloudtrail.json` | 4394 | `1abe5a2bb8f10e54253ada63d4a6ecee62faf4969bb6df93181e5f1fa19ff8b6` | 2 (1 event, two times) | `asl_ocsf_cloudtrail.json` |
+| `T1556.006/aws_new_mfa_method_registered_for_user/cloudtrail.json` | 2025 | `3947a363443b869c10b890febe58c27a75bd1208b729a35b02e05eb328d97617` | 2 | `asl_ocsf_cloudtrail.json` |
+| `T1621/aws_mfa_disabled/cloudtrail.json` | 1905 | `e2c27d7f359285c133610b966062534315ca9dddd9aa383172ace47a5da3f34a` | 2 | `asl_ocsf_cloudtrail.json` |
+| `T1185/aws_concurrent_sessions_from_different_ips/cloudtrail.json` | 2068 | `cf948583b0a978481ca3033c2d095ff4793b16c697a6de100dec18271067fad3` | 2 | `asl_ocsf_cloudtrail.json` |
+
+The benign view scores each rule of the log source `aws/cloudtrail` on these files.
+Two rules fire, both on `T1485/decommissioned_buckets/cloudtrail`. The yml of the
+directory describes the capture: an S3 bucket that its authors made public and then
+deleted.
+
+| Rule | Lines | What the records are | Triage |
+|------|-------|----------------------|--------|
+| `T1537/aws_resource_policy_made_public.yml` | 3 and 4 (one event) | A `PutBucketPolicy` whose one statement allows `s3:GetObject` on each object of the bucket to the principal `*`, with no condition. | True positive: a real public bucket policy, the procedure of the rule. Not a false positive class, and no defect of the rule. |
+| `T1537/aws_s3_block_public_access_disabled.yml` | 5 and 6 (one event) | A `PutBucketPublicAccessBlock` that sets the four settings of the bucket to `false`. | True positive: the public access block of the bucket is off, the procedure of the rule. Not a false positive class, and no defect of the rule. |
+
+No rule fires on the other four files. The two hit pairs have no `fire` declaration:
+the owner can add one (the rule and the record are of one procedure), and then each
+is a `FIRE` row and an expected pair.
+
+**The excluded files** (`excluded`, product `linux`). Each is an auditd file with no
+raw SYSCALL record, which is what the auditd rules and the loader read. Each reason
+was read from the file at the pinned commit:
+
+| Path under `datasets/attack_techniques/` | Size | sha256 | What the file holds |
+|------|-----:|--------|---------------------|
+| `T1548.003/linux_auditd_sudoers_access/linux_path_sudoers.log` | 660 | `66ddf50daa9a4e2fab2548e98f7a82cc9bd3c78d04789f7e5afa1ba54cd66de8` | 3 PATH records in the form of `ausearch -i`: not raw |
+| `T1548.003/linux_audited_doas_conf/linux_audited_doas_conf.log` | 1563 | `99a60c16d268a57a2489ec6bba718aaf95694b29cb01beddd3e2ca71277571b9` | 7 raw PATH records, no SYSCALL record |
+| `T1098.004/linux_auditd_nopasswd/linux_path_ssh_config.log` | 227 | `8bba8bf433dc7a54aa26411092ecc6946e635fd282bffa63f36c2076246bba9c` | 1 PATH record, `ausearch -i` form: not raw |
+| `T1574.006/linux_auditd_preload_file/linux_path_preload.log` | 227 | `81fb829014c6a0a08024a304c9f25ae5380054b5060e3768ffeb31b664566d08` | 1 PATH record, `ausearch -i` form: not raw |
+| `T1053.003/linux_auditd_cron_file_audited/linux_path_cron.log` | 10247 | `eca54b2aecb6a55dd1b57437c99fe106d631e2fa7515a005893bdb2d66f96f63` | 45 PATH records, `ausearch -i` form: not raw |
+| `T1546.004/linux_auditd_unix_shell_mod_config/linux_path_profile_d.log` | 655 | `c232815151609ba6854ae5e90b08ee8bfb83cf2c75ea783ac28986f92b9d1cba` | 3 PATH records, `ausearch -i` form: not raw |
+| `T1569.002/linux_service_start/linux_service_start.log` | 4630 | `5c9707fa41038c245ad99e63f99e4b7a37dc07dbd2cd0850186b2e0b06d77533` | 38 raw PROCTITLE records, no SYSCALL record |
+| `T1053.006/linux_services_restart/linux_services_restart.log` | 3991 | `c7197302320faf7e2574f6683327793c13c652be665ba4487f88a6521a230b54` | 32 raw PROCTITLE records, no SYSCALL record |
+
+A record in the form of `ausearch -i` has a date and a time in the place of the epoch
+time, `) : ` after the serial, and names in the place of the numbers of the mode and
+the owner. The gate reads no excluded file, so it does not check these reasons, nor
+the sha256 and the yml of an excluded entry (roadmap item R3b).
+
+**Not pinned.** The other files that no yml names hold no native record of a log
+source of the rules (Sysmon for Linux, OCSF of Amazon Security Lake, GitHub, Splunk
+audit trails, Windows). The search was by path and file name, in the tree at the
+pinned commit: it found no unnamed Azure, Kubernetes or GCP file.
 
 ## expectations.json
 

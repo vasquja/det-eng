@@ -30,6 +30,11 @@ A rule and a dataset make a pair when one of these is true:
                    sub-technique of a technique is not the technique.
   declared fire    a `fire` declaration makes any other pair expected.
 
+A file that no yml names (an entry with `unnamed` in SOURCES.json) makes no pair by
+technique: no yml says that the file shows the technique of its folder, so no rule
+must fire on it. Only the benign view reads it, or a pair that a `fire` declaration
+makes. The report fails when the yml of such an entry names the file.
+
 Rows (one for each dataset and for each pair; the gate puts no value of a record
 in a row; a row of a declaration or of an excluded file gives its why, which a human
 wrote):
@@ -50,6 +55,8 @@ wrote):
                         the dataset's sha256 changed, a defect it cites is not
                         listed, or it is redundant): the default verdict applies
   EXCLUDED <rule> on <id>     a dataset that SOURCES.json leaves out, with its why
+  EXCLUDED the benign view on <id>   a file that no yml names and that SOURCES.json
+                        leaves out: no rule has a pair with it, so one row, with its why
   BENIGN-VIEW <rule> on <id>  the benign view (roadmap item R3c): a hit of the rule on
                         a dataset of its log source with no technique in common (no
                         pair above), with the distinct events of the hits; triage for a
@@ -64,8 +71,9 @@ wrote):
                         ERROR lines above the rows
 
 The benign view. After the pairs, each rule is scored on each dataset that was read,
-of its log source, where the rule and the dataset have no technique in common and no
-sound `fire` declaration makes a pair: a shadow benign slice. A pair with hits gives
+of its log source, where the rule and the dataset have no technique in common (or no
+yml names the file of the dataset) and no sound `fire` declaration makes a pair: a
+shadow benign slice. A pair with hits gives
 a BENIGN-VIEW row; a pair with no hit gives no row. The line "Benign view: ..." before
 the Summary line counts the pairs, the hit pairs and the distinct events (an event of
 a rule that an earlier dataset already gave is counted one time). No mode fails on a
@@ -102,7 +110,9 @@ Exit codes:
      only in the letter case of their ASCII letters, records of one log source with
      more than 1900 distinct keys, a yml at the commit that does not agree with its
      entry (its path, techniques, sourcetype, procedure label or a CVE of the label;
-     --lint: a label in CVE form that is not one of its CVEs), a cache entry that is
+     --lint: a label in CVE form that is not one of its CVEs), an `unnamed` entry whose
+     yml names its file (--lint: one with a sourcetype, a procedure, another technique
+     than its folder, no reason, or a yml of another directory), a cache entry that is
      not a regular file or cannot be read or written, a rule that does not compile,
      or a run in which no dataset was read. With --enforce, an UNAVAILABLE dataset,
      LICENSE or syscall_64.tbl too.
@@ -270,7 +280,11 @@ def stale_reasons(d, rule_path, pinned_sha, tracked):
 
 
 def relation(rule, ds):
-    """'same', 'other-procedure', 'related' or None, by technique (not by records)."""
+    """'same', 'other-procedure', 'related' or None, by technique (not by records).
+    None for each rule when no yml names the file of the dataset (`unnamed`): its
+    technique is the name of a folder, not what a yml says that the file shows."""
+    if "unnamed" in ds:
+        return None
     if rule.folder in ds["techniques"]:
         proc = ds.get("procedure")
         if proc and not rule.cves & set(proc["cves"]):
@@ -281,11 +295,13 @@ def relation(rule, ds):
     return None
 
 
-def redundant(d, rel):
+def redundant(d, rel, unnamed=False):
     """Why a declaration changes nothing for its pair, or None."""
     if rel is None and d["expect"] != "fire":
-        return ("the rule and the dataset have no technique in common, so the pair is not "
-                f"expected and a {d['expect']} declaration changes nothing")
+        cause = ("no yml names the file of the dataset" if unnamed else
+                 "the rule and the dataset have no technique in common")
+        return (f"{cause}, so the pair is not expected and a {d['expect']} declaration "
+                "changes nothing")
     if d["expect"] == "fire" and rel == "same":
         return "the pair is same technique and procedure, so the rule must fire already"
     if d["expect"] in ("n/a", "known-miss") and rel != "same":
@@ -303,6 +319,7 @@ class Report:
         self.errors = []
         self.warnings = []
         self.datasets, self.pairs, self.excluded, self.unavailable = [], [], [], []
+        self.excluded_unnamed = []  # excluded files that no yml names: no rule, no pair
         self.drafts = []
         self.failing = 0        # verdicts that fail --enforce
         self.benign = []        # the BENIGN-VIEW hit pairs (R3c): triage, never a verdict
@@ -353,7 +370,9 @@ class Report:
             with open(args.json, "w", encoding="utf-8") as fh:
                 json.dump({"schema": 1, **meta, "mode": "enforce" if args.enforce else "shadow",
                            "datasets": self.datasets, "pairs": self.pairs,
-                           "excluded": self.excluded, "unavailable": self.unavailable,
+                           "excluded": self.excluded,
+                           "excluded_unnamed": self.excluded_unnamed,
+                           "unavailable": self.unavailable,
                            "benign_view": self.benign, "benign_view_counts": self.benign_counts,
                            "errors": self.errors, "summary": summary, "exit": code},
                           fh, indent=2, sort_keys=True)
@@ -446,7 +465,8 @@ def check_declarations(report, sources, expectations, all_rules):
     stale = {}
     for (rule, dataset), d in sorted(decls.items()):
         reasons = stale_reasons(d, all_rules[rule].path, by_id[dataset]["sha256"], tracked)
-        why = redundant(d, relation(all_rules[rule], by_id[dataset]))
+        why = redundant(d, relation(all_rules[rule], by_id[dataset]),
+                        "unnamed" in by_id[dataset])
         if why:
             reasons.append(why)
         if reasons:
@@ -548,8 +568,9 @@ def read_one(report, ds, commit, cache, offline, syscalls, deadline):
         + (f"; {other} record(s) of other types" if other else "")
     report.row("dataset", f"DATASET   {ds['id']}  {ds['format']}  {_records(len(records))}: "
                f"{detail or 'none of a log source of the rules'}  sha256 {ds['sha256'][:12]} "
-               f"ok ({origin})")
+               f"ok ({origin})" + ("  [no yml names the file]" if "unnamed" in ds else ""))
     report.datasets.append({"id": ds["id"], "sha256": ds["sha256"], "size": ds["size"],
+                            "unnamed": "unnamed" in ds,
                             "format": ds["format"], "records": len(records), "other": other,
                             "routed": {"/".join(ls): len(rs) for ls, rs in routed.items()},
                             "origin": origin})
@@ -681,8 +702,9 @@ def event_key(event):
 
 def benign_view(report, read, rules, decls, stale, tables):
     """Roadmap item R3c: each rule on each dataset that was read, of its log source,
-    where the pair has no technique in common and no sound `fire` declaration (the
-    pairs that evaluate() leaves out). A hit is a BENIGN-VIEW row for a human to
+    where the pair has no technique in common (or no yml names the file: relation()
+    is then None for each rule) and no sound `fire` declaration (the pairs that
+    evaluate() leaves out). A hit is a BENIGN-VIEW row for a human to
     triage: it never fails a run, also with --enforce, and it is never a budget (this
     code reads and writes no file of detections/benign/).
 
@@ -737,11 +759,14 @@ def benign_view(report, read, rules, decls, stale, tables):
             earlier = (f", {len(keys) - len(new)} counted on an earlier dataset"
                        if len(new) < len(keys) else "")
             techniques = ", ".join(ds["techniques"])
+            origin = (f"no yml names the file; its folder: {techniques}" if "unnamed" in ds
+                      else f"another technique: {techniques}")
             report.row("benign-view", f"BENIGN-VIEW {rule.key} on {ds['id']}  {counted} "
                        f"({len(keys)} distinct event(s){earlier}); evidence {lines}  "
-                       f"[another technique: {techniques}; triage, not a budget]")
+                       f"[{origin}; triage, not a budget]")
             report.benign.append({
                 "rule": rule.key, "dataset": ds["id"], "techniques": list(ds["techniques"]),
+                "unnamed": "unnamed" in ds,
                 "records": len(records), "hits": len(indices), "alerts": len(hits),
                 "distinct_events": len(keys), "new_events": len(new),
                 "evidence": [wheres[i] for i in indices]})
@@ -754,7 +779,8 @@ def benign_view(report, read, rules, decls, stale, tables):
 def benign_line(report):
     c = report.benign_counts
     return (f"Benign view: {c['pairs']} pair(s) of {c['rules']} rule(s) on {c['datasets']} "
-            f"dataset(s) of another technique: {c['hit_pairs']} hit pair(s), "
+            "dataset(s) of another technique or that no yml names: "
+            f"{c['hit_pairs']} hit pair(s), "
             f"{c['distinct_events']} distinct event(s) (each counted one time for its rule); "
             "triage, not a budget")
 
@@ -768,6 +794,13 @@ def draft(rule, ds, near, total):
 
 def excluded_rows(report, sources, rules):
     for e in sorted(sources["excluded"], key=lambda e: e["id"]):
+        if "unnamed" in e:
+            # No rule has a pair with a file that no yml names: one row, and no count
+            # in the excluded pairs of the Summary line.
+            report.row("excluded-unnamed", f"EXCLUDED  the benign view on {e['id']} (no yml "
+                       f"names the file): {e['why']}")
+            report.excluded_unnamed.append({"dataset": e["id"], "why": e["why"]})
+            continue
         for rule in rules:
             if rule.folder in e["techniques"] and rule.product == e["product"]:
                 report.row("excluded", f"EXCLUDED  {rule.key} on {e['id']}: {e['why']}")
@@ -922,11 +955,19 @@ def run_draft(args):
         st = sourcetype[0] if len(sourcetype) == 1 else sourcetype
         common = {"id": xr.dataset_id(path), "path": path, "sha256": sha, "size": size,
                   "techniques": [str(t) for t in techniques]}
+        pinned_yml = {"yml": yml, "yml_sha256": hashlib.sha256(ymlb).hexdigest()}
         if not named:
-            print(f"NOTE {path}: the yml {yml} does not name this path")
+            # The form of a file that no yml names: the technique of its folder, no
+            # sourcetype, and a reason that a human writes.
+            print(f"NOTE {path}: the yml {yml} does not name this path: a draft of an "
+                  "`unnamed` entry")
+            common = {**common, "techniques": [xr.DATA_PATH.fullmatch(path).group(1)],
+                      "unnamed": "TODO: what the file is, and what the yml names in its place",
+                      **pinned_yml}
         if fmt:
-            entry = {**common, "records": len(records), "format": fmt, "sourcetype": st,
-                     "yml": yml, "yml_sha256": hashlib.sha256(ymlb).hexdigest()}
+            entry = {**common, "records": len(records), "format": fmt, **pinned_yml}
+            if named:
+                entry["sourcetype"] = st
         else:
             entry = {**common, "product": "TODO",
                      "why": "TODO: " + " | ".join(records)[:400]}

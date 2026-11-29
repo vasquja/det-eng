@@ -75,6 +75,20 @@ BENIGN_SET = {
     "twice": (f"datasets/attack_techniques/{OTHER_TECHNIQUE}/planted_other_twice/cloudtrail.json",
               "cloudtrail-json", "aws:cloudtrail", OTHER_TECHNIQUE, SET["snapshot"][4]),
 }
+# A file that no yml names (an `unnamed` entry): CloudTrail records in the folder of the
+# snapshot rule, T1537, so a gate that took the technique of the folder as the
+# technique of the file would make a same-technique pair. Its yml names another file.
+UNNAMED_PATH = "datasets/attack_techniques/T1537/planted_unnamed/cloudtrail.json"
+UNNAMED_YML = "datasets/attack_techniques/T1537/planted_unnamed/planted.yml"
+UNNAMED_OTHER = "datasets/attack_techniques/T1537/planted_unnamed/asl_ocsf.json"
+UNNAMED_EXCLUDED_BYTES = b"constructed by detections/tests: a file that no yml names\n"
+UNNAMED_EXCLUDED = {
+    "id": "T1537/planted_unnamed/path_records",
+    "path": "datasets/attack_techniques/T1537/planted_unnamed/path_records.log",
+    "sha256": hashlib.sha256(UNNAMED_EXCLUDED_BYTES).hexdigest(),
+    "size": len(UNNAMED_EXCLUDED_BYTES), "techniques": ["T1537"], "product": "aws",
+    "why": "constructed by detections/tests: no record of a log source",
+    "unnamed": "constructed by detections/tests: the yml names another file"}
 COPYFAIL_CVE = {"label": "CVE-2026-31431", "cves": ["CVE-2026-31431"],
                 "why": "constructed by detections/tests from the positive case of the rule"}
 YML = ("author: detections/tests (constructed; it holds no record of splunk/attack_data)\n"
@@ -171,6 +185,31 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
     # real declarations against the real SOURCES.json.
     declare(tree)
     return entries
+
+
+def plant_unnamed(tree, body, names=UNNAMED_OTHER, excluded=True):
+    """Add to SOURCES.json of the copy (after plant_set()) a dataset entry for a file
+    that no yml names, with the bytes `body`, and its yml, which names the path
+    `names` (default: another file of the directory); with `excluded`, the entry
+    UNNAMED_EXCLUDED too. Returns the dataset entry."""
+    cache = os.path.join(tree.home, CACHE)
+    yml = YML.format(description="constructed by detections/tests, for a file that no yml names", technique="T1537",
+                     path=names, sourcetype="aws:cloudtrail:lake").encode()
+    for blob in (body, yml):
+        with open(os.path.join(cache, sha(blob)), "wb") as fh:
+            fh.write(blob)
+    entry = {"id": ds_id(UNNAMED_PATH), "path": UNNAMED_PATH, "sha256": sha(body),
+             "size": len(body), "format": "cloudtrail-json",
+             "records": len([line for line in body.split(b"\n") if line.strip()]),
+             "techniques": ["T1537"], "yml": UNNAMED_YML, "yml_sha256": sha(yml),
+             "unnamed": "constructed by detections/tests: the yml names another file"}
+
+    def add(doc):
+        doc["datasets"].append(entry)
+        if excluded:
+            doc["excluded"].append(dict(UNNAMED_EXCLUDED))
+    tree.edit_json(SOURCES, add)
+    return entry
 
 
 def declare(tree, *declarations):
@@ -274,7 +313,7 @@ class ExternalLint(gatelib.StartedTogether):
             good = cls.good()
             doc = good.read_json(SOURCES)
             for ds in doc["datasets"]:
-                if ds.get("procedure"):
+                if ds.get("procedure") or "unnamed" in ds:
                     continue
                 rules = sorted(p for t in ds["techniques"]
                                for p in good.glob(f"detections/sigma/{t}/*.yml"))
@@ -448,6 +487,8 @@ class ExternalLint(gatelib.StartedTogether):
     # A path element "@auditd" is the first raw auditd dataset; the value DELETE
     # removes the key; the path [] replaces the whole document.
     DELETE = "<delete>"
+    UNNAMED_REASON = (r": unnamed must say what the file is and why no yml names it \(text, not "
+                      r"TODO\)$")
     FIELDS = [
         ("top_key", ["planted"], 1, r"^SOURCES\.json: unknown key\(s\) \['planted'\], missing "
          r"key\(s\) \[\]$"),
@@ -502,6 +543,46 @@ class ExternalLint(gatelib.StartedTogether):
         ("procedure_cve_label", ["datasets", "@auditd", "procedure", "label"], "CVE-2026-4350",
          r": the procedure label 'CVE-2026-4350' is a CVE ID, and it is not one of the cves "
          r"\[[^]]*\] of the entry$"),
+        # A file that no yml names ("@unnamed": the first entry of the list with
+        # `unnamed`): a reason, the technique of its folder and nothing more, no
+        # sourcetype, and a yml of its own directory.
+        ("unnamed_todo", ["datasets", "@unnamed", "unnamed"], "TODO: later", UNNAMED_REASON),
+        ("unnamed_empty", ["datasets", "@unnamed", "unnamed"], " ", UNNAMED_REASON),
+        ("unnamed_not_text", ["datasets", "@unnamed", "unnamed"], True, UNNAMED_REASON),
+        ("unnamed_technique", ["datasets", "@unnamed", "techniques"], ["T1537"],
+         r": no yml names the file \(unnamed\), so its techniques must be \['T[\d.]+'\], the "
+         r"technique of its folder, not \['T1537'\]$"),
+        ("unnamed_second_technique", ["datasets", "@unnamed", "techniques"], "@folder+T1537",
+         r": no yml names the file \(unnamed\), so its techniques must be \['T[\d.]+'\], the "
+         r"technique of its folder, not \['T[\d.]+', 'T1537'\]$"),
+        ("unnamed_sourcetype", ["datasets", "@unnamed", "sourcetype"], "aws:cloudtrail",
+         r": no yml names the file \(unnamed\), so no yml gives it sourcetype: remove the "
+         r"key\(s\) \['sourcetype'\]$"),
+        ("unnamed_yml_elsewhere", ["datasets", "@unnamed", "yml"],
+         "datasets/attack_techniques/T1537/aws_snapshot_exfil/aws_snapshot_exfil.yml",
+         r": the yml of an unnamed entry must be a yml of the directory of the file "
+         r"\(datasets/attack_techniques/T[\d.]+/[^/]+/\), not '\S+/aws_snapshot_exfil\.yml'$"),
+        ("unnamed_yml_missing", ["datasets", "@unnamed", "yml"], DELETE,
+         r"^SOURCES\.json datasets\[\d+\]: missing key\(s\) \['yml'\], unknown key\(s\) \[\]$"),
+        ("unnamed_records_missing", ["datasets", "@unnamed", "records"], DELETE,
+         r"^SOURCES\.json datasets\[\d+\]: missing key\(s\) \['records'\], unknown key\(s\) "
+         r"\[\]$"),
+        # An entry without `unnamed` still needs its sourcetype, and `unnamed` on an entry
+        # with one is refused.
+        ("named_sourcetype_missing", ["datasets", 0, "sourcetype"], DELETE,
+         r"^SOURCES\.json datasets\[1\]: missing key\(s\) \['sourcetype'\], unknown key\(s\) "
+         r"\[\]$"),
+        ("unnamed_on_a_named_entry", ["datasets", 0, "unnamed"], "planted by detections/tests",
+         r": no yml names the file \(unnamed\), so no yml gives it sourcetype: remove the "
+         r"key\(s\) \['sourcetype'\]$"),
+        ("excluded_unnamed_todo", ["excluded", "@unnamed", "unnamed"], "todo", UNNAMED_REASON),
+        ("excluded_unnamed_technique", ["excluded", "@unnamed", "techniques"], ["T1068"],
+         r"^SOURCES\.json excluded '[^']+': no yml names the file \(unnamed\), so its "
+         r"techniques must be \['T[\d.]+'\], the technique of its folder, not \['T1068'\]$"),
+        ("excluded_unnamed_yml_elsewhere", ["excluded", "@unnamed", "yml"],
+         "datasets/attack_techniques/T1068/linux_dirtyfrag/linux_dirtyfrag.yml",
+         r"^SOURCES\.json excluded '[^']+': the yml of an unnamed entry must be a yml of the "
+         r"directory of the file "),
         ("excluded_not_object", ["excluded", 0], 1, r"^SOURCES\.json excluded\[1\]: not an "
          r"object$"),
         ("excluded_key", ["excluded", 0, "planted"], 1, r"^SOURCES\.json excluded\[1\]: missing "
@@ -525,14 +606,29 @@ class ExternalLint(gatelib.StartedTogether):
         "        doc = value\n"
         "    else:\n"
         "        node = doc\n"
-        "        path = [auditd if p == '@auditd' else p for p in path]\n"
         "        for p in path[:-1]:\n"
+        "            if p == '@auditd':\n"
+        "                p = auditd\n"
+        "            elif p == '@unnamed':\n"
+        "                p = next(n for n, d in enumerate(node) if 'unnamed' in d)\n"
         "            node = node[p]\n"
+        "        if value == '@folder+T1537':\n"
+        "            value = [node['path'].split('/')[2], 'T1537']\n"
         "        if value == delete:\n"
         "            del node[path[-1]]\n"
         "        else:\n"
         "            node[path[-1]] = value\n"
         "    out[name] = xr.lint_sources(doc, '.')\n"
+        "# A procedure label on an entry with `unnamed` (a raw auditd one, or the label is\n"
+        "# refused for its format first): no yml names the file, so no yml names a label.\n"
+        "doc = copy.deepcopy(doc0)\n"
+        "labelled = next(d for d in doc['datasets'] if d.get('procedure')\n"
+        "                and d['techniques'] == [d['path'].split('/')[2]])\n"
+        "labelled['unnamed'] = 'planted by detections/tests'\n"
+        "del labelled['sourcetype']\n"
+        "out['unnamed_procedure'] = xr.lint_sources(doc, '.')\n"
+        "out['unnamed'] = [len([d for d in doc0[k] if 'unnamed' in d])\n"
+        "                  for k in ('datasets', 'excluded')]\n"
         "print(json.dumps(out))\n")
 
     def test_lint_names_each_malformed_field(self):
@@ -541,10 +637,17 @@ class ExternalLint(gatelib.StartedTogether):
         names the field."""
         out = probe(self.good(), self.LINT, [f[:3] for f in self.FIELDS], self.DELETE)
         self.assertEqual(out["control"], [], "the real SOURCES.json is sound")
+        # The real file holds entries of both lists with `unnamed`: the control accepts
+        # the form (detections/tests/README.md, Limits).
+        self.assertGreaterEqual(min(out["unnamed"]), 1, out["unnamed"])
         for name, _, _, reason in self.FIELDS:
             with self.subTest(name):
                 self.assertEqual(len(out[name]), 1, out[name])
                 self.assertRegex(out[name][0], reason)
+        self.assertEqual(len(out["unnamed_procedure"]), 1, out["unnamed_procedure"])
+        self.assertRegex(out["unnamed_procedure"][0],
+                         r": no yml names the file \(unnamed\), so no yml gives it procedure: "
+                         r"remove the key\(s\) \['procedure'\]$")
 
     # One malformed declaration each: (name, the change to a sound declaration, the one
     # problem). A change {"<key>": DELETE} removes the key.
@@ -600,6 +703,11 @@ class ExternalLint(gatelib.StartedTogether):
         "    out[name] = cer.parse_declarations({'schema': 1, 'declarations': [d]}, by_id,\n"
         "                                       rules)[1]\n"
         "out['redundant'] = [cer.redundant({'expect': e}, rel) for e, rel in redundant]\n"
+        "out['unnamed'] = [cer.redundant({'expect': e}, None, True)\n"
+        "                  for e in ('quiet', 'n/a', 'known-miss', 'fire')]\n"
+        "ds = {'techniques': ['T1537'], 'unnamed': 'planted'}\n"
+        "out['relations'] = [cer.relation(cer.Rule(p), ds) for p in cer.rule_paths()\n"
+        "                    if '/T1537/' in p]\n"
         "print(json.dumps(out))\n")
 
     def test_declarations_name_each_malformed_field(self):
@@ -621,6 +729,14 @@ class ExternalLint(gatelib.StartedTogether):
                     self.assertIsNone(got)
                 else:
                     self.assertRegex(got or "", reason)
+        # A file that no yml names makes no pair by technique, also with a rule of its
+        # folder: only a fire declaration changes something for it.
+        self.assertGreater(len(out["relations"]), 1)
+        self.assertEqual(set(out["relations"]), {None})
+        for expect, got in zip(("quiet", "n/a", "known-miss"), out["unnamed"]):
+            self.assertEqual(got, "no yml names the file of the dataset, so the pair is not "
+                                  f"expected and a {expect} declaration changes nothing")
+        self.assertIsNone(out["unnamed"][3])
 
     def test_rejects_a_path_that_leaves_the_datasets(self):
         _, result = self.started("dotdot_path")
@@ -773,7 +889,9 @@ class ExternalRecords(gatelib.StartedTogether):
     run that read no dataset checked nothing. The runs `constructed` (the CI step)
     and `constructed_enforce` (the documented --enforce) accept the constructed set.
     The first rejection is the CI step on a cached file of other bytes. The runs
-    `benign_view*` add the two datasets of BENIGN_SET for the benign view (R3c)."""
+    `benign_view*` add the two datasets of BENIGN_SET for the benign view (R3c). The
+    runs `unnamed*` add a file that no yml names, in the folder of the snapshot rule
+    (plant_unnamed())."""
 
     GATE = GATE
     PARTS = gatelib.DETECTIONS
@@ -784,7 +902,8 @@ class ExternalRecords(gatelib.StartedTogether):
             "not_utf8", "case_clash", "unstorable_value", "long_integer", "twice_envelope",
             "label_not_in_yml", "yml_technique", "twin", "twin_attack_only", "self_declared",
             "self_declared_plain", "benign_view", "benign_view_enforce", "benign_view_declared",
-            "benign_view_stale")
+            "benign_view_stale", "unnamed", "unnamed_enforce", "unnamed_quiet_enforce",
+            "unnamed_fire", "unnamed_na", "unnamed_named", "unnamed_named_old_schema")
     STEP = ("detection-quality.yml", "external-records", f"{GATE} --markdown")
 
     @classmethod
@@ -1113,8 +1232,181 @@ class ExternalRecords(gatelib.StartedTogether):
         cls.fire_on_once(tree, cls.with_benign_view(tree), digest="0" * 64)
         return tree.start(cls.GATE, "--offline", "--rule", RULES["snapshot"])
 
+    @classmethod
+    def unnamed_body(cls, tree):
+        """Line 1: the near-miss of the snapshot rule. Line 2: its positive record."""
+        return jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]
+                     + case(tree, "snapshot", SET["snapshot"][4])["events"])
+
+    @classmethod
+    def unnamed_declaration(cls, entry, expect, why):
+        return {"rule": rule_key(RULES["snapshot"]), "dataset": entry["id"], "expect": expect,
+                "why": why, "rule_digest": cls.rule_digests()[RULES["snapshot"]],
+                "sha256": entry["sha256"]}
+
+    @classmethod
+    def begin_unnamed(cls, tree):
+        cls.standard(tree)
+        plant_unnamed(tree, cls.unnamed_body(tree))
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_unnamed_enforce(cls, tree):
+        cls.standard(tree)
+        plant_unnamed(tree, cls.unnamed_body(tree))
+        return tree.start(cls.GATE, "--enforce", "--offline", "--json", tree.out("report.json"),
+                          "--rule", RULES["snapshot"])
+
+    @classmethod
+    def begin_unnamed_quiet_enforce(cls, tree):
+        # The file holds only the near-miss: the snapshot rule, a rule of the folder of
+        # the file, does not fire on it. A same-technique pair would be a MISS.
+        cls.standard(tree)
+        plant_unnamed(tree, jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]))
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_unnamed_fire(cls, tree):
+        cls.standard(tree)
+        entry = plant_unnamed(tree, cls.unnamed_body(tree))
+        declare(tree, cls.unnamed_declaration(entry, "fire", "same procedure: planted"))
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_unnamed_na(cls, tree):
+        cls.standard(tree)
+        entry = plant_unnamed(tree, jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]))
+        declare(tree, cls.unnamed_declaration(entry, "n/a", "another procedure: planted"))
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_unnamed_named(cls, tree):
+        # The entry says that no yml names the file, and its yml names it.
+        cls.standard(tree)
+        plant_unnamed(tree, cls.unnamed_body(tree), names=UNNAMED_PATH)
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_unnamed_named_old_schema(cls, tree):
+        # The same, with a yml of the old schema (a list of URLs at master).
+        cls.standard(tree)
+        entry = plant_unnamed(tree, cls.unnamed_body(tree))
+        yml = ("description: constructed\ndataset:\n- https://media.githubusercontent.com/media/"
+               f"splunk/attack_data/master/{UNNAMED_PATH}\nsourcetypes:\n- aws:cloudtrail\n"
+               ).encode()
+        with open(os.path.join(tree.home, CACHE, sha(yml)), "wb") as fh:
+            fh.write(yml)
+        tree.edit_json(SOURCES, lambda doc: next(
+            d for d in doc["datasets"] if d["id"] == entry["id"]).update(yml_sha256=sha(yml)))
+        return cls.start_gate(tree)
+
     def id_of(self, key):
         return re.escape(ds_id((SET.get(key) or BENIGN_SET[key])[0]))
+
+    UNNAMED_ID = re.escape(ds_id(UNNAMED_PATH))
+
+    def unnamed_row(self):
+        return (rf"^BENIGN-VIEW {re.escape(rule_key(RULES['snapshot']))} on {self.UNNAMED_ID}  "
+                r"1 of 2 record\(s\) \(1 distinct event\(s\)\); evidence line 2  \[no yml names "
+                r"the file; its folder: T1537; triage, not a budget\]$")
+
+    def test_a_file_that_no_yml_names_is_read_by_the_benign_view_only(self):
+        """The CI step (shadow) accepts an `unnamed` entry whose yml names another file.
+        The file is in the folder of the snapshot rule, and no rule of that folder has a
+        pair with it: the hit of the snapshot rule is a BENIGN-VIEW row, and the other
+        CloudTrail rules of the folder, which miss the snapshot set, give no MISS row on
+        it. An excluded file that no yml names gives one row, and no EXCLUDED row of a
+        rule."""
+        tree, result = self.started("unnamed")
+        self.assert_accepts(result, r"^Summary: .*; 5 dataset\(s\) read, 0 unavailable; shadow: "
+                            r"\d+ verdict\(s\) would fail --enforce$")
+        self.assertRegex(result.output, re.compile(
+            rf"^DATASET   {self.UNNAMED_ID}  cloudtrail-json  2 record\(s\): aws/cloudtrail 2  "
+            r"sha256 [0-9a-f]{12} ok \(cache\)  \[no yml names the file\]$", re.MULTILINE))
+        self.assertRegex(result.output, re.compile(self.unnamed_row(), re.MULTILINE))
+        missing = self.kind("miss")
+        self.assertTrue(missing, "no other CloudTrail rule of T1537 (detections/tests/README.md, "
+                        "Limits)")
+        for key in missing:        # they miss the snapshot set, a dataset that its yml names
+            self.assertRegex(result.output, re.compile(
+                rf"^MISS      {re.escape(key)} on {self.id_of('snapshot')}  ", re.MULTILINE))
+        rows = re.findall(rf"^([A-Z][A-Z /-]*?)\s+\S+ on {self.UNNAMED_ID}\b", result.output,
+                          re.MULTILINE)
+        self.assertEqual(rows, ["BENIGN-VIEW"], result.describe())
+        # The excluded file: one row, and the excluded pairs are those of the run without it.
+        excluded = re.escape(UNNAMED_EXCLUDED["id"])
+        self.assertRegex(result.output, re.compile(
+            rf"^EXCLUDED  the benign view on {excluded} \(no yml names the file\): "
+            rf"{re.escape(UNNAMED_EXCLUDED['why'])}$", re.MULTILINE))
+        self.assertEqual(len(re.findall(rf"^EXCLUDED .* on {excluded}\b", result.output,
+                                        re.MULTILINE)), 1, result.describe())
+        _, plain = self.started("constructed")
+        count = r"(\d+ related, \d+ other procedure, \d+ not read, \d+ excluded); "
+        self.assertEqual(re.search(count, result.output).group(1),
+                         re.search(count, plain.output).group(1))
+        expected = r"(\d+ expected pair\(s\): \d+ fire, \d+ miss, \d+ declared); "
+        self.assertEqual(re.search(expected, result.output).group(1),
+                         re.search(expected, plain.output).group(1))
+        with open(tree.out("runner-temp/external-records.json"), encoding="utf-8") as fh:
+            report = json.load(fh)
+        self.assertEqual(report["excluded_unnamed"], [{"dataset": UNNAMED_EXCLUDED["id"],
+                                                       "why": UNNAMED_EXCLUDED["why"]}])
+        self.assertEqual({d["id"]: d["unnamed"] for d in report["datasets"]},
+                         {**{ds_id(SET[k][0]): False for k in SET}, ds_id(UNNAMED_PATH): True})
+        self.assertFalse([p for p in report["pairs"] if p["dataset"] == ds_id(UNNAMED_PATH)])
+
+    def test_enforce_accepts_a_file_that_no_yml_names(self):
+        """--enforce: a hit on the file is a row of the view (exit 0), and a rule of the
+        folder of the file that does not fire on it is no MISS (exit 0, no row)."""
+        tree, result = self.started("unnamed_enforce")
+        self.assert_accepts(result, r"enforce: 0 verdict\(s\) fail$")
+        self.assertRegex(result.output, re.compile(self.unnamed_row(), re.MULTILINE))
+        with open(tree.out("report.json"), encoding="utf-8") as fh:
+            report = json.load(fh)
+        self.assertEqual([(e["dataset"], e["unnamed"], e["techniques"])
+                          for e in report["benign_view"]],
+                         [(ds_id(UNNAMED_PATH), True, ["T1537"])])
+        _, quiet = self.started("unnamed_quiet_enforce")
+        self.assert_accepts(quiet, r"; 5 dataset\(s\) read, 0 unavailable; enforce: 0 "
+                            r"verdict\(s\) fail$")
+        self.assertRegex(quiet.output, re.compile(rf"^DATASET   {self.UNNAMED_ID}  ",
+                                                  re.MULTILINE))
+        self.assertNotRegex(quiet.output, re.compile(rf"^[A-Z][A-Z /-]*\s+\S+ on "
+                                                     rf"{self.UNNAMED_ID}\b", re.MULTILINE))
+
+    def test_a_fire_declaration_makes_a_pair_with_a_file_that_no_yml_names(self):
+        _, result = self.started("unnamed_fire")
+        self.assert_accepts(result, r"enforce: 0 verdict\(s\) fail$")
+        self.assertRegex(result.output, re.compile(
+            rf"^FIRE      {re.escape(rule_key(RULES['snapshot']))} on {self.UNNAMED_ID}  1/2 "
+            r"record\(s\) \(line 2\)  \[declared fire\]$", re.MULTILINE))
+        self.assertNotRegex(result.output, re.compile(rf"^BENIGN-VIEW \S+ on {self.UNNAMED_ID} ",
+                                                      re.MULTILINE))
+
+    def test_enforce_rejects_an_na_declaration_on_a_file_that_no_yml_names(self):
+        """No rule must fire on the file, so an n/a declaration excuses nothing."""
+        _, result = self.started("unnamed_na")
+        self.assert_rejects(result, rf"^STALE     {re.escape(rule_key(RULES['snapshot']))} on "
+                            rf"{self.UNNAMED_ID}: the n/a declaration no longer applies: no yml "
+                            r"names the file of the dataset, so the pair is not expected and a "
+                            r"n/a declaration changes nothing$", exit_code=1)
+
+    def test_rejects_an_unnamed_entry_whose_yml_names_the_file(self):
+        """A file that its yml names has techniques and a sourcetype there, and its entry
+        must pin them: an `unnamed` entry for it would take the file away from the rules
+        of its technique (no MISS, in every mode)."""
+        for run in ("unnamed_named", "unnamed_named_old_schema"):
+            with self.subTest(run):
+                _, result = self.started(run)
+                self.assert_rejects(
+                    result, rf"^ERROR {self.UNNAMED_ID}: SOURCES\.json says that no yml names "
+                    rf"the file \(unnamed\); the yml {re.escape(UNNAMED_YML)} at the commit "
+                    rf"names the path {re.escape(UNNAMED_PATH)}\. Write the entry without "
+                    r"`unnamed`, with the techniques and the sourcetype that the yml gives$",
+                    exit_code=2)
+                self.assertEqual(result.output.count("ERROR "), 1, result.describe())
+                self.assertNotRegex(result.output, re.compile(
+                    rf"^(DATASET|BENIGN-VIEW)\s.*{self.UNNAMED_ID}", re.MULTILINE))
 
     def benign_row(self, key, counted, distinct, lines):
         """The BENIGN-VIEW row of the snapshot rule on the dataset `key` of BENIGN_SET."""
@@ -1147,8 +1439,9 @@ class ExternalRecords(gatelib.StartedTogether):
             "line 1, line 2"), re.MULTILINE))
         self.assertRegex(result.output, re.compile(
             r"^Benign view: \d+ pair\(s\) of \d+ rule\(s\) on \d+ dataset\(s\) of another "
-            r"technique: \d+ hit pair\(s\), \d+ distinct event\(s\) \(each counted one time "
-            r"for its rule\); triage, not a budget\nSummary: ", re.MULTILINE))
+            r"technique or that no yml names: \d+ hit pair\(s\), \d+ distinct event\(s\) "
+            r"\(each counted one time for its rule\); triage, not a budget\nSummary: ",
+            re.MULTILINE))
         # No BENIGN-VIEW row for a pair that evaluate() reports (same technique, related,
         # other procedure, declared): each (rule, dataset) has one row at most.
         pairs = re.findall(r"^(?:FIRE|MISS|RELATED|OTHER-PROCEDURE|NOT READ|QUIET|N/A|BENIGN-VIEW)"
@@ -1169,7 +1462,8 @@ class ExternalRecords(gatelib.StartedTogether):
                      and e["dataset"] == ds_id(BENIGN_SET["twice"][0]))
         self.assertEqual(entry, {"rule": rule_key(RULES["snapshot"]),
                                  "dataset": ds_id(BENIGN_SET["twice"][0]),
-                                 "techniques": [OTHER_TECHNIQUE], "records": 2, "hits": 2,
+                                 "techniques": [OTHER_TECHNIQUE], "unnamed": False,
+                                 "records": 2, "hits": 2,
                                  "alerts": 2, "distinct_events": 1, "new_events": 0,
                                  "evidence": ["line 1", "line 2"]})
         self.assertEqual(report["benign_view_counts"]["hit_pairs"], len(report["benign_view"]))
@@ -1202,9 +1496,9 @@ class ExternalRecords(gatelib.StartedTogether):
         self.assertEqual(len(re.findall(r"^BENIGN-VIEW ", result.output, re.MULTILINE)), 2,
                          result.describe())
         self.assertRegex(result.output, re.compile(
-            r"^Benign view: 5 pair\(s\) of 2 rule\(s\) on 3 dataset\(s\) of another technique: "
-            r"2 hit pair\(s\), 1 distinct event\(s\) \(each counted one time for its rule\); "
-            r"triage, not a budget$", re.MULTILINE))
+            r"^Benign view: 5 pair\(s\) of 2 rule\(s\) on 3 dataset\(s\) of another technique "
+            r"or that no yml names: 2 hit pair\(s\), 1 distinct event\(s\) \(each counted one "
+            r"time for its rule\); triage, not a budget$", re.MULTILINE))
         with open(tree.out("report.json"), encoding="utf-8") as fh:
             report = json.load(fh)
         self.assertEqual(report["benign_view_counts"], {"pairs": 5, "rules": 2, "datasets": 3,
@@ -1225,8 +1519,8 @@ class ExternalRecords(gatelib.StartedTogether):
         self.assertRegex(result.output, re.compile(self.benign_row(
             "twice", "2 of 2 record(s)", "1 distinct event(s)", "line 1, line 2"), re.MULTILINE))
         self.assertRegex(result.output, re.compile(
-            r"^Benign view: 1 pair\(s\) of 1 rule\(s\) on 1 dataset\(s\) of another technique: "
-            r"1 hit pair\(s\), 1 distinct event\(s\) ", re.MULTILINE))
+            r"^Benign view: 1 pair\(s\) of 1 rule\(s\) on 1 dataset\(s\) of another technique "
+            r"or that no yml names: 1 hit pair\(s\), 1 distinct event\(s\) ", re.MULTILINE))
         _, stale = self.started("benign_view_stale")
         self.assert_accepts(stale, r"shadow: \d+ verdict\(s\) would fail --enforce$")
         self.assertRegex(stale.output, re.compile(rf"^STALE     {re.escape(rule_key(RULES['snapshot']))}"
@@ -2123,6 +2417,17 @@ class ExternalLoaders(gatelib.GateCase):
         "    'attack_data/master/' + entry['path'] + '\\nsourcetypes:\\n- auditd\\n').encode())\n"
         "out['not_a_mapping'] = xr.check_yml(entry, b'- a list\\n')\n"
         "out['not_utf8'] = xr.check_yml(entry, b'description: \\xff\\n')\n"
+        "# An entry with `unnamed`: its yml must not name the path (in each schema), and\n"
+        "# the techniques and the sourcetype of the yml are not those of the file.\n"
+        "unnamed = {k: v for k, v in entry.items() if k not in ('sourcetype', 'procedure')}\n"
+        "unnamed['unnamed'] = 'planted'\n"
+        "other = dict(base, path=entry['path'] + '.other', technique='T1537')\n"
+        "out['unnamed_other_file'] = xr.check_yml(unnamed, text.format(**other).encode())\n"
+        "out['unnamed_named'] = xr.check_yml(unnamed, text.format(**base).encode())\n"
+        "out['unnamed_old_schema'] = xr.check_yml(unnamed, (\n"
+        "    'description: x\\ndataset:\\n- https://media.githubusercontent.com/media/splunk/'\n"
+        "    'attack_data/master/' + entry['path'] + '.other\\n').encode())\n"
+        "out['unnamed_not_a_mapping'] = xr.check_yml(unnamed, b'- a list\\n')\n"
         "print(json.dumps(out))\n")
 
     def test_the_yml_of_a_dataset_must_agree_with_its_entry(self):
@@ -2143,6 +2448,14 @@ class ExternalLoaders(gatelib.GateCase):
                                                 f"{entry['yml']} cannot be read (ValueError)"])
         self.assertEqual(out["not_utf8"], ["T1068/planted/audit: the yml "
                                            f"{entry['yml']} cannot be read (UnicodeDecodeError)"])
+        self.assertEqual(out["unnamed_other_file"], [])
+        self.assertEqual(out["unnamed_old_schema"], [])
+        self.assertEqual(len(out["unnamed_named"]), 1, out["unnamed_named"])
+        self.assertRegex(out["unnamed_named"][0],
+                         r"^T1068/planted/audit: SOURCES\.json says that no yml names the file "
+                         r"\(unnamed\); the yml \S+ at the commit names the path \S+\. ")
+        self.assertEqual(out["unnamed_not_a_mapping"], ["T1068/planted/audit: the yml "
+                                                        f"{entry['yml']} cannot be read (ValueError)"])
 
     REAL_LABELS = (
         "doc = xr.load_json(xr.SOURCES, 'SOURCES.json')\n"
