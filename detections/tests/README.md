@@ -1069,6 +1069,12 @@ it does not see one test in the place of a different one.
   view scores it, and it gives no `BENIGN-VIEW` row). No rule may name the technique
   of the two datasets of the benign view (`OTHER_TECHNIQUE`, T1119).
 
+  The constructed set starts with no declaration: `plant_set()` removes the
+  declarations of the real `expectations.json` from the copy, because they name the
+  real datasets. `ExternalLint` checks the real declarations against the real
+  `SOURCES.json` (its control, and no network). No test runs a real declaration on its
+  dataset: only the job `external-records` does.
+
   Its known gap `ext-self-added-declaration` removes the line `      - 'get'` from this
   rule in its copy:
 

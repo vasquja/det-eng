@@ -30,7 +30,9 @@ A rule and a dataset make a pair when one of these is true:
                    sub-technique of a technique is not the technique.
   declared fire    a `fire` declaration makes any other pair expected.
 
-Rows (one for each dataset and for each pair; no row holds a value of a record):
+Rows (one for each dataset and for each pair; the gate puts no value of a record
+in a row; a row of a declaration or of an excluded file gives its why, which a human
+wrote):
 
   DATASET <id>          the file was read: its format, records, log sources, sha256
   FIRE <rule> on <id>   the rule fired: records that it matched (a correlation:
@@ -282,8 +284,8 @@ def relation(rule, ds):
 def redundant(d, rel):
     """Why a declaration changes nothing for its pair, or None."""
     if rel is None and d["expect"] != "fire":
-        return ("the rule and the dataset have no technique in common, so the gate does not "
-                f"run the rule on the dataset and a {d['expect']} declaration changes nothing")
+        return ("the rule and the dataset have no technique in common, so the pair is not "
+                f"expected and a {d['expect']} declaration changes nothing")
     if d["expect"] == "fire" and rel == "same":
         return "the pair is same technique and procedure, so the rule must fire already"
     if d["expect"] in ("n/a", "known-miss") and rel != "same":
@@ -342,8 +344,9 @@ class Report:
                          f"{summary.replace('|', '/')}\n\n"
                          + (f"```text\n{errors}```\n\n" if errors else "")
                          + (f"{benign}\n\n" if benign else "")
-                         + "Rows hold dataset ids, sha256 values, counts and the names of rule "
-                         "items, never a value of a record.\n\n"
+                         + "Rows hold dataset ids, sha256 values, counts, the names of rule "
+                         "items and the reasons that a human wrote in SOURCES.json and "
+                         "expectations.json, never a value that the gate read from a record.\n\n"
                          f"<details><summary>{len(self.rows)} row(s)</summary>\n\n"
                          f"```text\n{body}\n```\n\n</details>\n\n")
         if args.json:

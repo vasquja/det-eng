@@ -10,7 +10,7 @@ row means: [`../README.md`](../README.md#external-records-splunkattack_data).
 | File | What it holds | Who changes it |
 |------|---------------|----------------|
 | `SOURCES.json` | The pin: one full commit of splunk/attack_data, its licence, and one entry for each dataset that the gate reads, and for each file that it leaves out (`excluded`, with the reason). | The owner (a pin bump) |
-| `expectations.json` | The declarations: the expected verdict of a pair of a rule and a dataset, when it is not the default. Empty today. | The owner |
+| `expectations.json` | The declarations: the expected verdict of a pair of a rule and a dataset, when it is not the default. | The owner |
 | `syscalls_x86_64.json` | The number and the name of each x86_64 syscall (Linux v6.18, `arch/x86/entry/syscalls/syscall_64.tbl`, rows of the ABIs `common` and `64`), for auditd records that give a syscall as a number. | The owner |
 | `LICENSES/Apache-2.0-splunk-attack_data.txt` | The LICENSE file of splunk/attack_data at the pinned commit, byte for byte. | Only with a pin bump |
 
@@ -29,7 +29,10 @@ the report compares the file at the origin with the same sha256.
 
 This repository does not redistribute a dataset: the CI job downloads each one and
 keeps no copy, and its job summary and its uploaded report hold dataset ids, sha256
-values, counts and the names of rule items, never a value of a record. A record that
+values, counts and the names of rule items, never a value that the gate read from a
+record. They hold the `why` of each declaration and of each excluded file too. A human
+writes that text: it can name an event name, a syscall or a permission, and it must
+name no identifier of an account, a tenant or a person. A record that
 someone copies into this repository (a case, an excerpt in a defect entry) is a
 redistribution. It then needs, under Apache-2.0 section 4, the licence, a notice of
 each change (identifiers must become the safe markers of `AGENTS.md`), and the
@@ -175,6 +178,21 @@ pointer, and the format and the records are what `--draft` found in the file):
 | `n/a` | `another procedure:` or `not in the capture:` | The dataset shows another procedure of the technique, or its capture does not record what the rule reads. | the rule fires: `STALE N/A` |
 | `known-miss` | `rule defect, tracked in detections/RULE_DEFECTS.md <ID>:` | A miss with an open defect; the Summary table of `RULE_DEFECTS.md` must list `<ID>`. | the rule fires: `KNOWN-MISS FIRES`, close the defect |
 | `fire` | `same procedure:` | A pair that is not expected (related, other procedure, no technique in common) must fire. | the rule does not fire: `MISS` |
+
+**The declarations of 2026-11-29** (the owner's decisions; the pin `4b19e4b6`). The
+file holds 31:
+
+| `expect` | Pairs | Which |
+|----------|------:|-------|
+| `fire` | 3 | `T1528/entra_illicit_oauth_consent_grant.yml` on the T1098.003 datasets `azure_ad_admin_consent`, `azure_ad_bypass_admin_consent` and `azure_ad_spn_privesc`: an app-role grant of a high-privilege application permission (TRR9017.AZR.C), which the yml files under another technique. They were the three rows of the benign view before. |
+| `quiet` | 1 | The same rule on `T1528/azure_ad_user_consent_blocked`: the consent has the result `failure` (a policy blocked it). |
+| `n/a`, `not in the capture:` | 4 | The two dirtyfrag rules of T1068 on the two Dirty Frag captures: no capture holds a `socket()` record. |
+| `n/a`, `another procedure:` | 23 | 14: the seven other T1537 rules on the AMI and the snapshot dataset (EC2 events only). 3: the three AWS rules of T1078.004 on a root console login. 2: the Entra federated sign-in rule on user sign-ins. 3: the device-code rule on the three consent datasets. 1: the token-request rule on a get of a Secret. |
+
+No pair has a `known-miss` declaration. The two pairs of
+`T1098.001/entra_app_federated_credential_backdoor.yml` (defect C21) have no
+declaration: a change to that rule is open, and a declaration holds the digest of the
+rule. They are the two `MISS` rows that `--enforce` still fails.
 
 A why that starts with `TODO` is refused (`--suggest` prints its drafts so). A
 declaration is `STALE`, and excuses nothing, when the digest of the rule or the

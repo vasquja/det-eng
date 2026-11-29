@@ -338,7 +338,19 @@ Design 4.3 gives 39, 18, 12, 112 and 6; these numbers match none of these bases.
   PR-1: this gate in shadow mode, with no declaration. PR-2: the defect entry of the
   first real-record miss in `detections/RULE_DEFECTS.md`, and the coverage report again.
   PR-3: the declarations of the owner, from the drafts that `--suggest` prints.
-  PR-2 is the entry C21. PR-3 waits for the owner (section 4).
+  PR-2 is the entry C21.
+- **The declarations** (PR-3; the owner's decisions of 2026-11-29). 28 of the 30
+  `MISS` rows of the first run have a declaration in
+  `detections/external/expectations.json`: 27 `n/a` (23 `another procedure:`, 4 `not in
+  the capture:` for the two dirtyfrag rules on the two Dirty Frag captures) and 1
+  `quiet` (a consent that a policy blocked). Each reason was read from the records.
+  None of the 28 is a defect of a rule, so no `known-miss` declaration and no new
+  entry of `RULE_DEFECTS.md`. Three `fire` declarations make pairs of the three hits
+  of the benign view (the note for R3c). The run then gives 40 expected pairs: 10
+  fire, 2 miss and 28 declared, and `--enforce` exits 1 on the 2 misses only. They are
+  the two pairs of `T1098.001/entra_app_federated_credential_backdoor.yml` (C21): a
+  change to that rule is open, and a declaration holds the digest of the rule, so
+  their declarations come after that change (section 4).
 - **Done.** R3 is `done` when the job `external-records` is green in shadow mode on
   `main`, the defect entry of PR-2 is merged, and `gatelib.py --gaps` lists no gap that
   names R3. R3b (enforce, attack-record pins) and R3c (a benign view over all the
@@ -363,8 +375,9 @@ Note for R3c. The benign view is a part of `detections/check_external_records.py
   an `Add app role assignment to service principal` of a high-privilege application
   permission (`Mail.Read`, `full_access_as_app`, `RoleManagement.ReadWrite.Directory`).
   That is the procedure of the rule (TRR9017), recorded under another technique: a
-  true positive, not a false positive class. A `fire` declaration or an
-  `attack.t1098.003` tag would make each a pair; both are decisions of the owner.
+  true positive, not a false positive class. The owner decided on 2026-11-29: each
+  of the three has a `fire` declaration, so each is a `FIRE` row and an expected pair,
+  and no row of the view.
 - **Waits for the owner.** The files that no yml names need pins in `SOURCES.json`
   and a form of entry that the report accepts for them. The proposal is in
   `detections/external/README.md`, "Files that no yml names": five CloudTrail files
@@ -476,7 +489,7 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
 | The pins of the files that no yml names (`SOURCES.json`, and the form of an entry whose yml does not name its file) | `detections/external/README.md`, "Files that no yml names"; the note for R3c | Blocks R3c |
-| The declarations of `detections/external/expectations.json`, one for each `MISS` of the external-records report: `known-miss` with a defect entry (C21), or `n/a` with its reason. The drafts are what `check_external_records.py --suggest` prints | `detections/external/README.md`, "expectations.json"; the note for R3 (PR-3) | Blocks R3b |
+| The declarations for the two pairs of `T1098.001/entra_app_federated_credential_backdoor.yml` (the last two `MISS` rows of the external-records report), after the change to that rule: `known-miss` with C21 while it is open, or `n/a` with its reason. The other 28 are decided (2026-11-29) | `detections/external/README.md`, "expectations.json"; the note for R3 | Blocks R3b |
 
 ## 5. New detections
 

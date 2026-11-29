@@ -139,6 +139,7 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
     edit      edit(entries) changes the entries before they are written.
     describe  {key: the description of its yml} (default: the case, and for the
               CopyFail set the procedure label, which the yml must name).
+    The declarations of the copy are removed: declare() adds those of a test.
     Returns {key: entry}."""
     cache = os.path.join(tree.home, CACHE)
     os.makedirs(cache, exist_ok=True)
@@ -164,6 +165,11 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
         edit(entries)
     tree.edit_json(SOURCES, lambda doc: doc.update(datasets=list(entries.values()),
                                                    excluded=[dict(EXCLUDED)]))
+    # The declarations of the real expectations.json name the real datasets, which the
+    # copy does not list now (a declaration for a dataset that is not listed is a
+    # fault): the constructed set starts with no declaration. ExternalLint checks the
+    # real declarations against the real SOURCES.json.
+    declare(tree)
     return entries
 
 
@@ -569,8 +575,8 @@ class ExternalLint(gatelib.StartedTogether):
          r"changes nothing$"),
         ("known-miss", "other-procedure", r"^the pair is other-procedure, not an expected pair, so "
          r"a known-miss declaration changes nothing$"),
-        ("quiet", None, r"^the rule and the dataset have no technique in common, so the gate does "
-         r"not run the rule on the dataset and a quiet declaration changes nothing$"),
+        ("quiet", None, r"^the rule and the dataset have no technique in common, so the pair is "
+         r"not expected and a quiet declaration changes nothing$"),
         ("n/a", None, r"have no technique in common"),
         ("fire", "same", r"^the pair is same technique and procedure, so the rule must fire "
          r"already$"),

@@ -2360,9 +2360,12 @@ and the items of the rule that it fails), `RELATED`, `OTHER-PROCEDURE`, `NOT REA
 leaves out, with the reason), `BENIGN-VIEW` (a hit of the benign view, below) and
 `UNAVAILABLE` (a dataset, or in an online run the LICENSE or the syscall table, that
 could not be read). A correlation rule gives its alerts
-and the distinct records that are their evidence. The last line is the `Summary`. No
-row holds a value of a record: rows name datasets, rules, lines and the items of a
-rule. `--explain` also prints, on the console only, the explanation of
+and the distinct records that are their evidence. The last line is the `Summary`. The
+gate puts no value of a record in a row: rows name datasets, rules, lines and the
+items of a rule. A row of a declaration or of an excluded file also gives its `why`,
+the text that a human wrote in `expectations.json` or `SOURCES.json` (it names event
+names, syscalls and permissions, and no identifier of an account, a tenant or a
+person). `--explain` also prints, on the console only, the explanation of
 `sigma_explain.py` under each `MISS` (with values, in `repr()`).
 
 **Declarations** (`external/expectations.json`, a human decision) change the
