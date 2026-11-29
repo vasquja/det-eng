@@ -102,7 +102,7 @@ Each procedure letter is followed by its status: **P** proven, **D** proven with
 | `TRR9011.AWS.C` | On-host IMDS read, then off-instance use | Claimed | backlog | `aws_imds_creds_used_off_instance` |
 | `TRR9011.AWS.D` | Retrieval via SSM, then off-instance use | Claimed | backlog | `aws_imds_creds_used_off_instance` |
 | `TRR9012.AWS.C` | STS pivot to temporary creds | Claimed | backlog | `aws_leaked_access_key_recon` |
-| `TRR9013.AZR.B` | Repoint an existing app FIC | Claimed | backlog | `entra_app_federated_credential_backdoor` (C21) |
+| `TRR9013.AZR.B` | Repoint an existing app FIC | Claimed | backlog | `entra_app_federated_credential_backdoor` (C22) |
 | `TRR9015.AWS.B` | Missing-condition grant (no sub) | Claimed | backlog | `aws_github_oidc_role_trust_abuse` |
 | `TRR9015.AWS.C` | Create-time grant | Claimed | backlog | `aws_github_oidc_role_trust_abuse`, `aws_github_oidc_role_trust_ref_wildcard` |
 | `TRR9017.AZR.B` | Admin / tenant-wide (AllPrincipals) consent | Claimed | backlog | `entra_illicit_oauth_consent_grant` |
@@ -133,7 +133,7 @@ Each procedure letter is followed by its status: **P** proven, **D** proven with
 | `TRR9010.K8S.D` | Delete a Pod or Job (workload record) | Proven, open defect | built | `k8s_workload_deleted_evidence` (K36, K37) |
 | `TRR9010.K8S.F` | Delete a whole namespace | Proven, open defect | built | `k8s_namespace_deleted` (K14) |
 | `TRR9010.K8S.G` | Bulk-wipe Events (deletecollection, events.k8s.io group) | Proven, open defect | built | `k8s_events_deleted` (K36, K37) |
-| `TRR9013.AZR.A` | Add a FIC to an app registration | Proven, open defect | built | `entra_app_federated_credential_backdoor` (C21) |
+| `TRR9013.AZR.A` | Add a FIC to an app registration | Proven, open defect | built | `entra_app_federated_credential_backdoor` (C22) |
 | `TRR9014.GCP.A` | Public grant via the delta path | Proven, open defect | built | `gcp_public_iam_member_grant` (C19) |
 | `TRR9016.AWS.B` | Classic-flow issuance (sts:AssumeRoleWithWebIdentity) | Proven, open defect | built | `aws_cognito_unauthenticated_identity_use` (C12) |
 | `TRR9016.AWS.C` | Downstream use of the guest session | Proven, open defect | built | `aws_cognito_unauthenticated_identity_use` (C12) |

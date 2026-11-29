@@ -38,7 +38,7 @@
             {
               "displayName": "FederatedIdentityCredentials",
               "oldValue": "[]",
-              "newValue": "[{\"Id\": \"7b5a1e4c-3d2f-4a9b-8c1e-2f3a4b5c6d7e\", \"Name\": \"github-prod-deploy\", \"Audiences\": [\"api://AzureADTokenExchange\"], \"Issuer\": \"https://token.actions.githubusercontent.com\", \"Subject\": \"repo:trr9013-corp/deploy-pipeline:environment:Production\", \"Description\": \"trr9013 emulated FIC\"}]"
+              "newValue": "[{\"Id\": \"7b5a1e4c-3d2f-4a9b-8c1e-2f3a4b5c6d7e\", \"Name\": \"github-prod-deploy\", \"Audiences\": [\"api://AzureADTokenExchange\"], \"Issuer\": \"https://token.actions.githubusercontent.com\", \"Subject\": \"repo:example-org/deploy-pipeline:environment:Production\", \"Description\": \"trr9013 emulated FIC\"}]"
             }
           ]
         }

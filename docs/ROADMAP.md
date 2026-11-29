@@ -344,6 +344,11 @@ Design 4.3 gives 39, 18, 12, 112 and 6; these numbers match none of these bases.
   names R3. R3b (enforce, attack-record pins) and R3c (a benign view over all the
   datasets of a log source) come after it. Done on 2026-11-19: C21 merged with #93,
   and the job passed on `main` at `c714d30` (run 44581577886).
+- **C21 is closed** (2026-11-29). The rule also reads the owner of the subject and the
+  lower-case keys, so the pair on `T1098.001/azure_ad_federated_identity_credential`
+  is `FIRE` on line 1 and needs no declaration. The limits that stay are the open
+  entry C22. The `MISS` on `T1098.001/azure_ad_service_principal_credentials` stays:
+  it is another procedure, and it needs the `n/a` declaration of the owner.
 
 Note for R3c. The benign view is a part of `detections/check_external_records.py`
 (`detections/README.md`, "External records", **Benign view**).
@@ -476,7 +481,7 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
 | The pins of the files that no yml names (`SOURCES.json`, and the form of an entry whose yml does not name its file) | `detections/external/README.md`, "Files that no yml names"; the note for R3c | Blocks R3c |
-| The declarations of `detections/external/expectations.json`, one for each `MISS` of the external-records report: `known-miss` with a defect entry (C21), or `n/a` with its reason. The drafts are what `check_external_records.py --suggest` prints | `detections/external/README.md`, "expectations.json"; the note for R3 (PR-3) | Blocks R3b |
+| The declarations of `detections/external/expectations.json`, one for each `MISS` of the external-records report: `known-miss` with a defect entry, or `n/a` with its reason (C21, the first such entry, is closed: its pair fires now). The drafts are what `check_external_records.py --suggest` prints | `detections/external/README.md`, "expectations.json"; the note for R3 (PR-3) | Blocks R3b |
 
 ## 5. New detections
 
