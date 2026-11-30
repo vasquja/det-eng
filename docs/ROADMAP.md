@@ -356,6 +356,11 @@ Design 4.3 gives 39, 18, 12, 112 and 6; these numbers match none of these bases.
   names R3. R3b (enforce, attack-record pins) and R3c (a benign view over all the
   datasets of a log source) come after it. Done on 2026-11-19: C21 merged with #93,
   and the job passed on `main` at `c714d30` (run 44581577886).
+- **C21 is closed** (2026-11-29). The rule also reads the owner of the subject and the
+  lower-case keys, so the pair on `T1098.001/azure_ad_federated_identity_credential`
+  is `FIRE` on line 1 and needs no declaration. The limits that stay are the open
+  entry C22. The `MISS` on `T1098.001/azure_ad_service_principal_credentials` stays:
+  it is another procedure, and it needs the `n/a` declaration of the owner.
 
 Note for R3c. The benign view is a part of `detections/check_external_records.py`
 (`detections/README.md`, "External records", **Benign view**).
@@ -502,7 +507,7 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | Labels, the off switch, `null-safety` as a required check | `setup/repository-settings.md`, steps 1 to 5 | |
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
-| The declarations for the two pairs of `T1098.001/entra_app_federated_credential_backdoor.yml` (the last two `MISS` rows of the external-records report), after the change to that rule: `known-miss` with C21 while it is open, or `n/a` with its reason. The other 28 are decided (2026-11-29) | `detections/external/README.md`, "expectations.json"; the note for R3 | Blocks R3b |
+| The declaration for the last `MISS` row of the external-records report: `T1098.001/entra_app_federated_credential_backdoor.yml` on `T1098.001/azure_ad_service_principal_credentials/azure-audit` (a client secret, another procedure: `n/a` with its reason). The other pair of that rule fires now (C21 is closed). The other 28 are decided (2026-11-29) | `detections/external/README.md`, "expectations.json"; the note for R3 | Blocks R3b |
 | Optional: a `fire` declaration for each of the two hits of the benign view on `T1485/decommissioned_buckets/cloudtrail` (true positives of two T1537 rules) | `detections/external/README.md`, "Files that no yml names"; the note for R3c | |
 
 ## 5. New detections

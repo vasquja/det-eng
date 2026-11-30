@@ -116,7 +116,7 @@ starts with an ID in another form (`### L14: <title>`).
 | [C12](#c12-aws_cognito_unauthenticated_identity_use-keyed-on-the-consoles-role-name) | `T1078.004/aws_cognito_unauthenticated_identity_use` | a renamed guest role is a miss; needs a live capture | false negative (documented) | low |
 | [C15](#c15-public-policy-rules-a-public-statement-after-the-fifth-and-scope-key-presence) | `T1537/aws_resource_policy_made_public`, `aws_efs_file_system_policy_made_public` | a public statement after the fifth fires unscoped; scope keys checked for presence | false positive | low |
 | [C19](#c19-gcp-delta-list-rules-a-binding-delta-with-an-iam-condition-is-missed-when-the-keys-are-sorted) | `T1098.001/gcp_workload_identity_federation_sa_binding`, `T1199/gcp_workforce_principalset_privileged_binding`, `T1098.003/gcp_public_iam_member_grant` (the delta path) | a binding delta that carries an IAM condition is missed on a store that sorts the keys of an object: the condition object comes between the parts that the pattern reads, and the pattern does not pass its closing brace; not verified against a real record | false negative | low |
-| [C21](#c21-entra_app_federated_credential_backdoor-a-github-actions-credential-for-a-repository-of-another-owner-is-missed) | `T1098.001/entra_app_federated_credential_backdoor` | a credential with the approved GitHub Actions issuer and a subject in a repository of another owner does not fire (the real record of splunk/attack_data that the rule misses): the rule reads only the issuer host, which each GitHub repository shares. That record also writes the keys of `newValue` in lower case, which the `Issuer` regex does not read (unverified as what Entra writes; captures from other sources give PascalCase) | false negative, description | high |
+| [C22](#c22-entra_app_federated_credential_backdoor-the-subject-test-approves-each-repository-of-an-approved-owner-and-fires-on-each-subject-whose-owner-it-cannot-read) | `T1098.001/entra_app_federated_credential_backdoor` | the limits that stay after C21: the subject test approves each repository and each event of an approved owner (`repo:example-org/public-site:pull_request` is quiet) and reads the owner name, not the immutable owner id; a subject whose owner it cannot read (a custom template, a flexible credential) fires on each write of the application; the letter case of the credential keys and the meaning of `TrustedIssuer` are not verified | false negative (documented), false positive (trade-off), description | low |
 | [K56](#k56-aws_eks_access_entry_cluster_admin_policy-a-namespace-scoped-secrets-grant-is-missed) | `T1098.006/aws_eks_access_entry_cluster_admin_policy` | a reads-Secrets policy scoped to a sensitive namespace (`kube-system`) reads those Secrets but trips only the medium chokepoint, not the graded rule; one CloudTrail record cannot weigh one namespace against another | false negative | medium |
 | [K57](#k57-aws_eks_access_entry_cluster_admin_policy-no-safe-sigma-predicate-for-a-cross-account-grant) | `T1098.006/aws_eks_access_entry_cluster_admin_policy` | no safe Sigma predicate raises fidelity on a cross-account grant: `principalArn\|fieldref\|contains: recipientAccountId` goes quiet when the attacker names its role with the victim account ID | false negative (documented) | low |
 | [K61](#k61-azure_privileged_role_assignment-a-custom-role-with-owner-equivalent-permissions-evades-the-built-in-guid-allowlist) | `T1098.003/azure_privileged_role_assignment` (TRR9036 A, B) | a custom role definition with Owner-equivalent permissions carries a tenant-specific GUID that is not on the built-in-role allowlist, so the body grade does not fire; the fix is a per-tenant privileged-role-GUID list | evasion | medium |
@@ -2457,187 +2457,88 @@ the current ones.
   delta in a first sidecar of `gcp_public_iam_member_grant` fires in each key order; the
   entry closes.
 
-### C21. entra_app_federated_credential_backdoor: a GitHub Actions credential for a repository of another owner is missed
+### C22. entra_app_federated_credential_backdoor: the subject test approves each repository of an approved owner, and fires on each subject whose owner it cannot read
 
 - **Rule**: [`sigma/T1098.001/entra_app_federated_credential_backdoor.yml`](sigma/T1098.001/entra_app_federated_credential_backdoor.yml) (level high).
 - **Procedures**: TRR9013.AZR.A, TRR9013.AZR.B.
-- **Kind**: false negative, description. **Severity**: high: the rule misses a common
-  variant of its technique. By default, each GitHub Actions workflow gets a token with
-  the one issuer `https://token.actions.githubusercontent.com`, and each GitHub account
-  can run a workflow that asks for the Entra audience `api://AzureADTokenExchange`. So an
-  attacker who can write the credentials of an application or a service principal (the
-  precondition of procedure A) needs no OIDC issuer of their own: they trust a
-  repository that they own, under the issuer that the rule approves. An unapproved
-  issuer needs an issuer that the attacker hosts. The TRR9013 scope names this variant
-  ("GitHub Actions in an unexpected repo"), and it is the scenario of the dataset below.
-- **Problem**: the external-records gate (roadmap item R3) runs the rule on the pinned
-  dataset `T1098.001/azure_ad_federated_identity_credential/azure-audit` of
-  splunk/attack_data. The rule matches 0 of its 2 records. Line 1 is the attack: an
-  "Update service principal" audit event (`properties.category`
-  `ApplicationManagement`, `loggedByService` `Core Directory`, `result` `success`,
-  target type `ServicePrincipal`). Its modified property `FederatedIdentityCredentials`
-  goes from `[]` to one credential with the issuer
-  `https://token.actions.githubusercontent.com` and the subject
-  `repo:external-contractor/infra-automation:ref:refs/heads/main`. Line 2 is a benign
-  `DisplayName` update of the same service principal. Two causes keep the rule quiet on
-  line 1. The rule fires only when both are changed (probe below).
-  1. **The approved issuer is shared.** `selection_unapproved_issuer` reads only the
-     host of the issuer. GitHub gives that host to each repository of each owner. So a
-     credential with the GitHub issuer and a subject in a repository of another owner
-     (`repo:external-contractor/...`) is the backdoor, and the rule cannot see it: the
-     rule does not read the subject. No sidecar case, cloud fixture or benign-corpus
-     record has this shape. Each subject with the GitHub issuer has the owner
-     `trr9013-corp` or `example-org`, and a record whose credentials all have the
-     GitHub issuer is a near-miss or benign (the near-miss `approved-issuer-only` says
-     that only the issuer test keeps the rule quiet).
-  2. **The keys are in lower case.** The three `|re` values read the key `Issuer` with
-     a capital I. The `newValue` of line 1 writes the keys `name`, `issuer`, `subject`
-     and `audiences`. So an unapproved issuer in this shape is quiet too. Whether Entra
-     writes lower-case keys is **unverified**, and the evidence suggests that it does
-     not (Evidence, *source*).
-
-  Description: the coverage summary of [TRR9013](../research/trr9013/azr/README.md)
-  gives procedure B to this rule for an "`oldValue -> newValue` issuer/subject change",
-  and its alert condition names a broadened `Subject`. The rule reads only the new
-  issuer: it does not compare `oldValue` with `newValue`, and it does not read the
-  subject. So a repoint that changes only the subject, to a repository of another
-  owner, is quiet.
-  The description of the rule asks a pipeline to "also alert on a wildcarded/over-broad
-  Subject". A plain credential accepts no wildcard (only a flexible credential holds a
-  matching expression), so what makes the subject of a plain GitHub credential unsafe is
-  its owner and its repository. The rule and the TRR say that the
-  keys of `newValue` are PascalCase. The sources below agree, but neither cites a
-  capture.
+- **Kind**: false negative (documented), false positive (trade-off), description.
+  **Severity**: low. These are the limits that stay after the correction of C21
+  ([Closed entries](#closed-entries)). The description of the rule states each of them.
+- **Problem**: `selection_unapproved_subject_owner` reads only the start of each
+  `Subject` in `newValue`: `repo:<approved owner>/` or `repo:<approved owner>@`.
+  1. **Each repository and each event of an approved owner is approved** (false
+     negative). A credential for `repo:example-org/public-site:pull_request` is quiet.
+     When a public repository of the owner runs workflows of pull requests from forks
+     with the permission to ask for a token, a person outside the organisation can use
+     such a credential. One audit record does not show which repositories are public or
+     how they run workflows, and a list of approved repositories and events is specific
+     to the deployment.
+  2. **A released owner name is approved again** (false negative). The test reads the
+     name. When the organisation releases or renames its GitHub account, another person
+     can register the name. The immutable subject form holds the owner id
+     (`repo:<owner>@<id>/`), and the rule does not read the id: the placeholder cannot
+     hold the id of a deployment.
+  3. **A subject whose owner the rule cannot read fires** (false positive, by design).
+     A subject of a custom GitHub template that does not start with `repo:`
+     (`repository_owner:...`, `job_workflow_ref:...`), a flexible credential (a null
+     `Subject`, with the condition in `ClaimsMatchingExpressionValue`) and a subject
+     with an escaped solidus (`repo:example-org\/...`) fire, also when they name the
+     approved owner. `newValue` holds each credential of the application, so the rule
+     fires on each later write of the credentials of such an application, not only on
+     the write that adds the credential. The benign corpus holds no such credential.
+  4. **Not verified** (description). (a) The letter case of the credential keys: the
+     rule reads `Issuer`, `issuer`, `Subject` and `subject`; no primary source that was
+     read shows what the audit log writes. PascalCase: the capture on the Stratus Red
+     Team page of `entra-id.persistence.backdoor-application-fic` (commit `fa8880b`,
+     ten keys: `Name`, `Issuer`, `Subject`, `Id`, `Description`, `Audiences`,
+     `ClaimsMatchingExpressionValue`, `ClaimsMatchingExpressionLanguageVersion`,
+     `EncodingVersion`, `TrustedIssuer`), and the queries of the Elastic rule
+     `498e4094-60e7-11f0-8847-f661ea17fbcd` and of the Sentinel rule
+     `FedCredCreatedForUnknownEntity`. Lower case: line 1 of the dataset
+     `T1098.001/azure_ad_federated_identity_credential/azure-audit` of
+     splunk/attack_data, whose author replaced details of the tenant, and the Graph
+     resource (`name`, `issuer`, `subject`, `audiences`).
+     (b) The key `TrustedIssuer`: the rule does not read it (a key is read only after a
+     quote). Two public captures write it as null, and no source that was read says
+     what it holds when it is not null. If Entra accepts tokens of that issuer, a
+     credential with an approved `Issuer` and another `TrustedIssuer` is a miss.
+     (c) The subject test does not read the issuer of the same credential. With one
+     approved issuer that gives the same result. A deployer who approves an issuer that
+     is not GitHub Actions must add the subject forms of that issuer, or each
+     credential of that issuer fires.
 - **Evidence**:
-  - *external record*: splunk/attack_data at commit `4b19e4b6` (the pin of
-    [`external/SOURCES.json`](external/SOURCES.json)), file
-    `datasets/attack_techniques/T1098.001/azure_ad_federated_identity_credential/azure-audit.log`
-    (sha256 `68a71da7b6ee`), line 1. The report of the job `external-records` on `main`
-    at `6cbe66f` (detection-quality run 44245163826): `MISS
-    T1098.001/entra_app_federated_credential_backdoor.yml on
-    T1098.001/azure_ad_federated_identity_credential/azure-audit  0 of 2 record(s);
-    nearest line 1 (near-miss; one flip would fire it:
-    selection_unapproved_issuer.properties.targetResources)`. The yml of the dataset
-    describes the trust as "pointing the trust to an external GitHub Actions OIDC
-    issuer/repo not controlled by the tenant", and says: "Tenant specific details have
-    been replaced in the dataset including tenant id, user names, ips, etc."
-  - *probe* (`sigma_eval.py`, `sigma_explain.py`): line 1 with only its `newValue`
-    changed. Run from the root of the repository, after one run of
-    `check_external_records.py` (it puts the file in its cache):
-
-    ```python
-    import copy, json, os, sys; sys.path.insert(0, "detections")
-    import sigma_eval, sigma_explain
-    rule = "detections/sigma/T1098.001/entra_app_federated_credential_backdoor.yml"
-    cached = os.path.expanduser("~/.cache/det-eng/external/sha256/"
-                                "68a71da7b6ee2370fd29439c2590620061973f11f2938261b98e489017653425")
-    with open(cached, encoding="utf-8") as fh:            # check_external_records.py fills the cache
-        line1 = json.loads(fh.readline())
-    def probe(pascal_keys, issuer):
-        event = copy.deepcopy(line1)
-        prop = event["properties"]["targetResources"][0]["modifiedProperties"][0]
-        text = prop["newValue"].replace("https://token.actions.githubusercontent.com", issuer)
-        for key in ("name", "issuer", "subject", "audiences") if pascal_keys else ():
-            text = text.replace(f'"{key}":', f'"{key.capitalize()}":')
-        prop["newValue"] = text
-        flat = [sigma_eval.flatten(event)]
-        return (bool(sigma_eval.evaluate(sigma_eval.compile_rule(rule), flat)),
-                sigma_explain.judge_events(sigma_explain.load(rule), flat)[0].kind)
-    github, other = "https://token.actions.githubusercontent.com", "https://oidc.example.com"
-    print(probe(False, github))   # (False, 'near-miss'): line 1 as it is
-    print(probe(True, github))    # (False, 'near-miss'): PascalCase keys, the GitHub issuer
-    print(probe(False, other))    # (False, 'near-miss'): lower-case keys, another issuer
-    print(probe(True, other))     # (True, 'match'): both changed
-    ```
-
-    In each near-miss the one flip is
-    `selection_unapproved_issuer.properties.targetResources`. Line 2 as it is gives
-    `(False, 'near-miss')`: it holds `selection_fic_write` only.
-  - *source*, the letter case of the keys (**unverified** as what Entra writes): no
-    record in this repository, and no page of Microsoft Learn that was read, shows how
-    the audit log writes this property. Microsoft Learn gives lower camelCase only for
-    the Graph resource and its create request (`name`, `issuer`, `subject`,
-    `audiences`). The `newValue` of line 1 has exactly the keys and the key order of
-    that request example. Sources outside this repository give PascalCase, read on
-    2026-11-18: two redacted captures of "Update application" with the same ten keys in
-    the same order (`Name`, `Issuer`, `Subject`, `Id`, `Description`, `Audiences`,
-    `ClaimsMatchingExpressionValue`, `ClaimsMatchingExpressionLanguageVersion`,
-    `EncodingVersion`, `TrustedIssuer`): the Stratus Red Team page of
-    `entra-id.persistence.backdoor-application-fic` (commit `fa8880b`; a portal export
-    of a credential that the Graph Go SDK created with a camelCase request), and a
-    comment of 2026-10-21 on SigmaHQ/sigma pull request 6278 (read through a summary of
-    the page, not the raw page). Three production queries read PascalCase keys: the
-    Sentinel rule `FedCredCreatedForUnknownEntity` of Thomas Naunheim (since 2022-01-29),
-    the ITDR queries of Nicola Suter (also on "Update service principal", for a managed
-    identity) and the Elastic rule `498e4094-60e7-11f0-8847-f661ea17fbcd`. Line 1 has
-    neither the credential `Id`, nor the four internal keys, nor the element `Included
-    Updated Properties` of both captures. So the lower-case keys are probably a result
-    of how the record was made. No source shows that the casing differs between the
-    application and the service-principal path, or between creation tools.
-  - *source*, the subject: the GitHub OIDC reference (the github/docs source at commit
-    `1956c559`; docs.github.com was not reachable): the issuer of each workflow token is
-    `https://token.actions.githubusercontent.com`, the default subject is
-    `repo:<owner>/<repo>:...`, a repository created after 2026-07-15 gets the immutable
-    form `repo:<owner>@<id>/<repo>@<id>:...`, and the cloud side "must define at least
-    one condition, so that untrusted repositories can't request access tokens".
-    Microsoft Learn: the issuer, the subject and the audience must match the token
-    exactly and case-sensitively, and the value of a plain credential accepts no
-    wildcard (a flexible credential holds a `claimsMatchingExpression`).
-- **Fix** (proposed; a later pull request changes the rule):
-  1. Read the issuer key in each letter case: `[Ii]ssuer` in place of `Issuer` in the
-     three `|re` values (a character class is in the portable subset of
-     `check_sigma_regex.py`). Probe on a copy of the rule with that change: line 1 with
-     the issuer `https://oidc.example.com` fires (lower-case keys), and line 1 as it is
-     stays quiet. Also decide on a boundary before the key. The values have none, so the
-     key `TrustedIssuer` reads as an issuer: probe, line 1 with PascalCase keys, the
-     GitHub issuer and `"TrustedIssuer":"https://oidc.example.com"` fires the rule now.
-     Both captures write `TrustedIssuer` as null, and no source that was read says what
-     it holds.
-  2. For the GitHub issuer, also read the owner of the subject: fire when the owner is
-     not on a list of approved owners (`repo:<owner>/` and `repo:<owner>@<id>/`), with
-     placeholders that the deployer sets, as K57 proposes for accounts. A subject of a
-     custom template (`repository_owner:<owner>`, `job_workflow_ref:...`) or a flexible
-     credential (a null `Subject`, with the condition in
-     `ClaimsMatchingExpressionValue`) does not have that form: decide whether it fires.
-     Or add a rule of a lower level that fires on each credential write.
-
-  Prior art, read on 2026-11-18. Elastic `498e4094` alerts on each credential that is
-  created or added, and on a change of the issuer or the subject of a credential, with
-  no allowlist; it reads only "Update application", so it does not see line 1. Splunk
-  security_content `bfa745d4` (by the author of the dataset; it reads the lower-case key
-  `name`) and the Sentinel hunting query `2a7c50a9` flag each credential write. Datadog
-  `def-000-y2u` flags each credential write on "Update application" by a user. SigmaHQ
-  at `698f091` has no rule for this credential. The public rules that were found to
-  test the owner of the subject are community Sentinel content: the rule of Thomas
-  Naunheim (it joins the repository of the subject with the GitHub audit log) and the
-  hunting query of Nicola Suter (a watchlist of organisations).
-- **Then**: new sidecar cases: a positive with the shape of line 1 (the GitHub issuer, a
-  subject in a repository of another owner, lower-case keys) and its PascalCase twin; a
-  near-miss that is the same record with an approved owner, which breaks only the owner
-  item; and a positive for each new key spelling. The existing records with the GitHub
-  issuer name two owners in their subjects. `example-org` (sidecar cases, benign corpus)
-  can go on the list of approved owners. `trr9013-corp` (the near-misses
-  `approved-issuer-only` and `approved-issuer-enterprise-path`, and the benign fixture
-  [`cloud/fixtures/trr9013/benign.json`](cloud/fixtures/trr9013/benign.json)) cannot:
-  R4 of `check_sufficiency.py` fails a detection that holds an emulation name. So the
-  owner in those two near-misses and in that fixture must change to an approved owner,
-  or the new branch fires on them. A change of an existing case is a human decision
-  ([Closing an entry](#closing-an-entry), step 2). The pair of
-  `check_external_records.py` on this dataset turns `FIRE` on line 1, and line 2 stays
-  quiet. Then the entry closes. Until then, a `known-miss` declaration of the owner (R3,
-  PR-3) can cite this entry.
-- **Not this defect: the second `MISS` of the rule.** The same report gives `MISS
-  T1098.001/entra_app_federated_credential_backdoor.yml on
-  T1098.001/azure_ad_service_principal_credentials/azure-audit  0 of 1 record(s);
-  nearest line 1 (near-miss; ...)`, with the same one flip. The one record of that
-  dataset (sha256 `0a6de8d20356`) is "Update application – Certificates and secrets
-  management": a client secret added (the modified property `KeyDescription`; its yml:
-  "Manually added new client credentials (secret and certificate)"). It holds no
-  `FederatedIdentityCredentials`. The description of the rule calls that a different
-  activity, and TRR9013 leaves it out of its scope. The record is a near-miss only
-  because `selection_fic_write` reads the category, the service and the result. So
-  the miss is correct for this rule: it needs an `n/a` declaration (`another
-  procedure:`) of the owner (R3, PR-3), not a defect entry.
+  - *probe* (`sigma_eval.py`, `sigma_explain.py`; see
+    [Reproducing a probe](#reproducing-a-probe)): the event of the near-miss
+    `github-issuer-approved-owner-ten-keys` with only the subject changed. The subject
+    `repo:example-org/public-site:pull_request`: `(False, 'near-miss')`. The subject
+    `repo:example-org\/infra-automation:ref:refs\/heads\/main` (the solidus escaped in
+    the JSON text of `newValue`): `(True, 'match')`.
+  - *case*: the positives `github-issuer-custom-subject-template` (the subject
+    `repository_owner:example-org:repository:example-org/infra-automation`) and
+    `github-issuer-flexible-credential-null-subject` fire with the approved owner in
+    them. The near-miss `trusted-issuer-key-is-not-the-issuer` is quiet with
+    `"TrustedIssuer":"https://oidc.ci-vendor.example.com"`.
+  - *corpus*: slice `azure/azure-entra-audit-appmgmt` holds credentials with the
+    subject `repo:example-org/data-pipelines:pull_request`: 0 hits
+    ([`benign/scores.json`](benign/scores.json)).
+  - *source*: the GitHub OIDC reference (the github/docs source at commit `1956c559`,
+    `content/actions/reference/security/oidc.md`, read on 2026-11-29), section
+    "Immutable subject claims": "If a namespace was recycled, a different owner could
+    create the same subject value", and the immutable format
+    `repo:octo-org@123456/octo-repo@456789:ref:refs/heads/main`. That an Entra
+    credential can hold a `TrustedIssuer` that differs from its `Issuer`:
+    **unverified**.
+- **Fix**: items 1 to 3 need data of the deployment: a list of approved (issuer,
+  subject) pairs, or of owner ids, repositories and templates. The rule documents its
+  two placeholders (the issuer host and the owner name) and how to build the patterns;
+  a pipeline that decodes `newValue` can compare each credential with such a list. For
+  item 3, an alternative is a filter for the approved templates and expressions of the
+  deployment. Item 4 needs a capture of the Entra audit log from a tenant (a live run of
+  [`atomics/T1098.001/src/emulate_entra.sh`](../atomics/T1098.001/src/emulate_entra.sh)
+  with `TRR9013_LIVE=1`, which a person does).
+- **Then**: a capture becomes a case with its real key spelling, and item 4 (a) closes.
+  A list of the deployment is not a change of this repository, so items 1 to 3 stay
+  documented limits unless the owner decides that they are not defects of the rule.
 
 ### K56. aws_eks_access_entry_cluster_admin_policy: a namespace-scoped secrets grant is missed
 
@@ -2932,6 +2833,7 @@ points here.
 | C17 | `T1098.001/gcp_workload_identity_federation_sa_binding` and `T1199/gcp_workforce_principalset_privileged_binding` read the delta list (`protoPayload.serviceData.policyDelta.bindingDeltas`) with white space on each side of a colon, or with none. Each `\|re` value held `"action": "ADD"` (the workforce rule also `"role": "`) with the one blank that `sigma_eval.flatten()` writes. So on a store that keeps the list as JSON text without blanks neither rule fired (probe at `a1668de`: 1 hit by default and 0 hits as compact text on `trr9018/attack.json`, on `trr9020/attack.json` and on each of the 12 positives of the workforce sidecar). The values now read `\s*` on each side of the colon (`\"action\"\s*:\s*\"ADD\"`, `\"role\"\s*:\s*\"`). The first correction read `\s*` after the colon only, as `T1098.003/gcp_public_iam_member_grant` does, and a text with a blank before the colon (`"action" : "ADD"`) was still missed (probe at `6baffa0`: 0 hits on each rule; 1 hit now). Which text a real log store gives the list: **unverified** (no record in this repository shows it). The Lucene state count of S1 was not repeated for the 18 changed values. Not covered: a text that escapes `/` as `\/` (the escaped solidus, which JSON allows). Each value reads the role and the member with a plain `/`, so both rules are quiet on such a text (probe: the list of `pool-wide-workload-identity-user` and of `whole-pool-owner` as compact text with each `/` written as `\/`: 0 hits). Also not covered: `T1098.003/gcp_public_iam_member_grant` keeps `\s*` after the colon only in its 4 delta values (probe: record 0 of `trr9014/attack.json` with a blank on each side of each colon: 0 hits); that rule has no sidecar | positives `pool-wide-workload-identity-user-delta-list-without-blanks` and `whole-pool-owner-delta-list-without-blanks` (workforce): each is "expected a match, got near-miss" on the rule at `a1668de` and fires now. Positives `pool-wide-workload-identity-user-delta-list-blank-on-each-side-of-colon` and `whole-pool-owner-delta-list-blank-on-each-side-of-colon` (workforce): each is "expected a match, got near-miss" on the rule at `6baffa0` and fires now. The sidecar of the workload rule is its first one: six positives (one is the C19 case), three near-misses. `check_variants.py` runs every case and fixture of both rules as `compact` text with no difference |
 | C18 | `T1098.003/gcp_public_iam_member_grant` writes the two endings of `protoPayload.methodName` in the letter case of the records. The `\|endswith` values were lower case (`setiampolicy`, `setiampermissions`), so the rule matched only where `\|endswith` ignores letter case, as Sigma specifies. On a store whose match is case-sensitive it missed both attack records of `trr9014/attack.json` (probe at `eb5fb3e`: `check_variants.py`, variant `cs_like`, a loss of records 0 and 1). The values are now `SetIamPolicy` and `setIamPermissions`. The default match ignores letter case, so no verdict of the oracle changed. Sources, read on 2026-11-14: `rpc SetIamPolicy` of `service Services` in `package google.cloud.run.v2` (`https://raw.githubusercontent.com/googleapis/googleapis/97f6460c3558c1435d7fd001a9251f8df058ae2f/google/cloud/run/v2/service.proto`), and the comment on `method_name` in `google/cloud/audit/audit_log.proto` of the same commit ("For API calls, this should be the name of the API method", for example `google.cloud.bigquery.v2.TableService.InsertTable`); `"methodName": "storage.setIamPermissions"` in a Cloud Storage audit record that Google Cloud publishes (`https://raw.githubusercontent.com/GoogleCloudPlatform/professional-services/587120aa12c7017e1bf481f97e356b3628747691/examples/audit-log-examples/cloud-storage/gcs-admin-set-iam-permissions.log`). The Cloud Audit Logs page of Cloud Storage was **not read** (the session could not reach its host), so the Cloud Storage spelling rests on that published record and not on the documentation. Not covered: on a case-sensitive store the rule matches only these two spellings, and not a method of the family in another letter case (the description names `setIamPolicy`); the exact letter case of those methods is **unverified** | `check_variants.py`: `trr9014/attack.json` shows no difference under `cs_like`, and its entry is gone from `variants/expected.json` (a stale entry fails the gate). The rule has no sidecar, so no case holds the two spellings; the attack fixture does |
 | C20 | `T1537/aws_snapshot_or_ami_made_public` and `T1537/aws_ssm_document_shared_publicly` read the element `all` of a list of strings with two `\|re` values: `\"[aA][lL][lL]\"` reads the list as JSON text (the element in its quotes), and `^[aA][lL][lL]$` reads one value of a multi-valued field. The items are `selection_rds` (`requestParameters.valuesToAdd`) and the two legacy selections (`requestParameters.userGroups`, `requestParameters.groupNames`) of the snapshot rule, and `selection_public` (`requestParameters.accountIdsToAdd`) of the SSM rule. Each item held one `\|contains` value with the JSON quotes of the element (`"all"`; `"All"` in the SSM rule). The quotes match only the JSON text of the list, so on a store that gives the field one value for each element both rules missed the public share (probe at `0c80e82`: the positives `rds-snapshot-made-public` and `share-document-publicly` and record 4 of `trr9021/attack.json` give 1 hit by default and 0 hits in the multi-valued model; `check_variants.py` showed a loss under the variant `multi` for each, and `variants/expected.json` held three entries). The character classes accept each letter case, as the fold of `\|contains` did. The old values also lost a value in a letter case that the rule did not write when `LIKE` compares letter case (variant `cs_like`: `all` and `ALL` for the SSM rule, `All` and `ALL` for the snapshot rule); no case held one. The API model of SSM gives each element of `AccountIdsToAdd` the pattern `^(?i)all\|[0-9]{12}$` in aws/api-models-aws `46135f8` (`models/ssm/service/2014-11-06/ssm-2014-11-06.json`), and `(?i)all\|[0-9]{12}` in botocore `e250abb` (`botocore/data/ssm/2014-11-06/service-2.json`) (source, read on 2026-11-14: shape `AccountId` of `ssm` 2014-11-06). The SSM description said that the CLI constrains the value; `validate.py` of botocore checks no pattern, so the description now names the API model (the AWS CLI version 2: **unverified**). That the service accepts a lower-case `all` at run time: **unverified**. That CloudTrail keeps the letter case of the request: **unverified**. One verdict of the default run changes, for records that no case holds: a field that is the string `all` (not a list) fires now; CloudTrail writes `valuesToAdd` and `accountIdsToAdd` as lists (the CloudTrail form of `userGroups` and `groupNames`: **unverified**). The Lucene state count of S1 was not made for the new values. Not covered: no case holds a record of the two legacy selections, and no source in this repository gives the shape of such a record (the field-model note of the rule says so) | positives `rds-snapshot-made-public` and `share-document-publicly`, and record 4 of `trr9021/attack.json`, which the repository held before the correction. `rule_cases.py` and `validate_cloud_detections.py` pass them before and after, because the default run reads the list as JSON text. The gate that proves the correction is `check_variants.py`, variant `multi`: the three event sets show no difference, and their entries are gone from `variants/expected.json` (a stale entry fails the gate). With the rules of `0c80e82` and without the entries, the gate fails: `[multi] loss: fires by default, quiet as multi` on each of the three. New positive `share-document-publicly-lower-case-all` (the element `all`): with the rule of `0c80e82` the gate also fails `[cs_like] loss: fires by default, quiet as cs_like` on it, and `rule_cases.py` passes it, because the default `LIKE` ignores letter case. New near-miss `share-document-with-one-account` (the partner account `111122223333`): `rule_cases.py` proves that `selection_public` is its single flip |
+| C21 | `T1098.001/entra_app_federated_credential_backdoor` missed a federated identity credential with the approved GitHub Actions issuer (`https://token.actions.githubusercontent.com`, which each repository of each owner gets) and a subject in a repository of another owner, and it read the key `Issuer` only in PascalCase. The first real-record miss of the external-records gate (R3): line 1 of `T1098.001/azure_ad_federated_identity_credential/azure-audit` of splunk/attack_data at `4b19e4b6` (sha256 `68a71da7b6ee`), an "Update service principal" record with the subject `repo:external-contractor/infra-automation:ref:refs/heads/main` and lower-case keys; the rule of `e279bba` matched 0 of its 2 records. The correction: (1) the three issuer values read `Issuer` or `issuer` directly after the escaped quote of the key (`\\\"[Ii]ssuer`), so the key `TrustedIssuer` is not read as an issuer (with the rule of `e279bba`, a record with the approved issuer and `"TrustedIssuer":"https://oidc.example.com"` fired). (2) A second selection, `selection_unapproved_subject_owner`, in an `or` with the issuer selection: three `\|re` values that find the `newValue` of the `FederatedIdentityCredentials` modified property as the issuer values do (each key order of C13) and fire on a `Subject` or `subject` that does not start with `repo:<approved owner>/` or `repo:<approved owner>@` (the immutable form). The pattern is the nested complement that the issuer host has, so it stays in the portable subset. It is fail-safe: a null subject (a flexible credential), a subject of a custom template and a text that ends inside the approved form fire. The approved owner is the placeholder `example-org`, which the deployer sets (the description and the comments of the rule say how). The subject test does not read the issuer of the same credential: with one approved issuer the result is the same, because a credential with another issuer fires the issuer test. Decision of the owner (2026-11-29): the subjects of the two existing near-misses `approved-issuer-only` and `approved-issuer-enterprise-path` and of `cloud/fixtures/trr9013/benign.json` change from the owner `trr9013-corp` to `example-org`, because R4 of `check_sufficiency.py` refuses a rule that holds an emulation name; that change of existing cases fails `sufficiency-ratchet` on the pull request by design ([Closing an entry](#closing-an-entry), step 2). Lucene 10.1 `RegExp`, each of the six values wrapped in `.*`, default work limit 10000: each value determinizes; the largest is the third issuer value (3,906 states; 4,450 with `ASCII_CASE_INSENSITIVE`), and the largest subject value has 1,868 (2,162). The count is that of the determinized automaton, not minimized; how the count of S1 was made is not recorded, so the two are not compared. The description of the rule and [TRR9013](../research/trr9013/azr/README.md) no longer claim a test of a wildcard subject or a comparison of `oldValue` with `newValue`. The limits that stay are the open entry [C22](#c22-entra_app_federated_credential_backdoor-the-subject-test-approves-each-repository-of-an-approved-owner-and-fires-on-each-subject-whose-owner-it-cannot-read). Not this defect: the `MISS` of the rule on `T1098.001/azure_ad_service_principal_credentials/azure-audit` stays. Its one record (sha256 `0a6de8d20356`) is "Update application – Certificates and secrets management", a client secret added, with no `FederatedIdentityCredentials`: another procedure, which TRR9013 leaves out of its scope, so it needs an `n/a` declaration of the owner, not a defect entry | `check_external_records.py`: the pair of the rule and the dataset is `FIRE`, 1/2 record(s) (line 1); line 2 (a `DisplayName` update) stays quiet. Positives `github-issuer-foreign-owner-lower-case-keys` (the shape of line 1, written by hand), `github-issuer-foreign-owner-ten-keys` (PascalCase, the ten keys of the Stratus Red Team capture), `github-issuer-foreign-owner-immutable-subject`, `github-issuer-lookalike-owner`, `github-issuer-foreign-owner-display-name-last`, `github-issuer-foreign-owner-new-value-first`, `github-issuer-foreign-owner-next-to-approved`, `github-fic-repointed-to-foreign-owner`, `github-issuer-custom-subject-template`, `github-issuer-flexible-credential-null-subject`, `github-issuer-subject-cut-off`, `unapproved-issuer-lower-case-keys` and `unapproved-issuer-lower-case-keys-display-name-last`. Near-misses that `rule_cases.py` proves as a single flip of the subject item: `github-issuer-approved-owner-lower-case-keys`, `github-issuer-approved-owner-ten-keys`, `github-issuer-approved-owner-immutable-subject`, `github-fic-repointed-from-foreign-to-approved-owner` and its two reordered forms; of the issuer item: `trusted-issuer-key-is-not-the-issuer`. Each of the six values and each new construct (the two letter cases of each key, the quote before the key, the `@` end of the owner name, the null subject) has a case that changes its verdict when the construct is taken out; the cases for the values that the first list does not prove: positives `unapproved-issuer-approved-subject`, `unapproved-issuer-approved-subject-display-name-last`, `github-issuer-foreign-owner-lower-case-keys-display-name-last`, `github-issuer-flexible-credential-null-subject-display-name-last`, `issuer-cut-off-inside-approved-host` (the second issuer value, which no case proved before), `issuer-cut-off-inside-approved-host-lower-case-keys` and `github-issuer-subject-cut-off-lower-case-keys`; near-misses `trusted-issuer-key-is-not-the-issuer-display-name-last`, `trusted-issuer-cut-off-is-not-the-issuer` and `github-issuer-approved-owner-immutable-subject-display-name-last`. `check_mutants.py` against `e279bba`: the three changes (the new selection, the changed issuer item, the condition) are each proven by a case. Benign corpus: 0 hits, `scores.json` unchanged |
 | S1 | every `\|re` value fits Lucene's default `max_determinized_states` (10000) | a Lucene 10.1 `RegExp` build over all 236 values wrapped in `.*`: largest 7,986 states (the CoreDNS JSON-patch root grammar). Recount on 2026-10-20 (Kubernetes coverage wave 2): 321 values, all fit; with case folding (`ASCII_CASE_INSENSITIVE`) the largest is 8,094 states (the JSON-patch capability grammar of `T1611/k8s_podspec_controller_host_access`), and without it 7,986 (the CoreDNS root grammar) |
 
 ## Closing an entry

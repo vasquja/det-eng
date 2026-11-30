@@ -1682,13 +1682,14 @@ class CheckSufficiency(gatelib.StartedTogether):
     # other names, carries neither.
     TOGETHER = (
         "T1098.001/entra_app_federated_credential_backdoor.yml",
-        "  condition: selection_fic_write and selection_unapproved_issuer\n",
+        "  condition: selection_fic_write and (selection_unapproved_issuer or "
+        "selection_unapproved_subject_owner)\n",
         "  sel_planted_tenant:\n"
         "    tenantId: '8f3b2c1a-9d4e-4f6a-b1c2-3d4e5f6a7b8c'\n"
         "  sel_planted_upn:\n"
         "    properties.initiatedBy.user.userPrincipalName|contains: 'rr9013-corp'\n"
-        "  condition: selection_fic_write and selection_unapproved_issuer and "
-        "(sel_planted_tenant or sel_planted_upn)\n")
+        "  condition: selection_fic_write and (selection_unapproved_issuer or "
+        "selection_unapproved_subject_owner) and (sel_planted_tenant or sel_planted_upn)\n")
     # For the proof: (the constant, a value of its form), (the name, another name).
     TOGETHER_MOVES = (("8f3b2c1a-9d4e-4f6a-b1c2-3d4e5f6a7b8c",
                        "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),

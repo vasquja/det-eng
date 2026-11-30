@@ -24,13 +24,16 @@ can obtain tokens as that identity. The credential is passwordless and survives 
 rotation.
 
 It is deliberately the **detection-focused** member of the cloud set. Stratus Red Team
-already emulates the FIC action on a *managed identity*
-(`azure.persistence.backdoor-managed-identity-fic`), and that variant lands in the
-Azure Activity Log, a different log from the Entra application-FIC chokepoint. This
-report's novelty is therefore the **application/service-principal FIC detection** on
-the Entra audit log (which Stratus does not emulate and no Atomic Red Team test
-covers — a repo search for `federatedIdentityCredentials` in atomic-red-team returns
-nothing), plus a companion rule for the managed-identity variant. It does not cover the
+emulates the FIC action on a *managed identity*
+(`azure.persistence.backdoor-managed-identity-fic`), which lands in the Azure Activity
+Log, and, since its commit `fa8880b` (2026-04-07), on an *application*
+(`entra-id.persistence.backdoor-application-fic`), which lands in the Entra audit log.
+So the emulation of the two paths is prior art. The contribution of this report is the
+**application/service-principal FIC detection** on the Entra audit log as a Sigma rule
+that tests the issuer and the owner of the subject, with cases that CI proves, plus a
+companion rule for the managed-identity variant. Vendor rules for the same event are
+named under [Detections](#detections). A search for `federatedIdentityCredentials` in
+atomic-red-team found no test. It does not cover the
 client-secret / certificate credential-add variant of T1098.001, which is a separate,
 well-covered activity.
 
@@ -71,12 +74,22 @@ too noisy — it fires for redirect-URI, API-permission, and display-name change
 
 The structural event fires on **legitimate** CI onboarding too, so it is not an alert
 on its own. The discriminator is inside `modifiedProperties.newValue`, which is a
-JSON-encoded string holding the resulting FIC array (PascalCase keys `Id`, `Name`,
-`Audiences`, `Issuer`, `Subject`): the alert condition is that `Issuer` is **not** on
-the tenant's approved-issuer allowlist (or, for the repoint path, that an existing
-credential's `oldValue -> newValue` changes `Issuer`/`Subject`, or broadens the
-`Subject`). A detection must parse the issuer out of that string and compare it to the
-allowlist.
+JSON-encoded string holding the resulting FIC array. Public captures show PascalCase
+keys (`Name`, `Issuer`, `Subject`, `Id`, `Description`, `Audiences`, ...); one public
+dataset has lower-case keys, and no primary source that was read says which form the
+log writes, so a detection reads the two. The alert condition has two parts:
+
+- `Issuer` is **not** on the tenant's approved-issuer allowlist; or
+- `Issuer` is an approved issuer that many tenants share, and `Subject` names a
+  workload outside the organisation. GitHub Actions gives each repository of each
+  owner the one issuer `https://token.actions.githubusercontent.com`, so for that
+  issuer the owner in the subject (`repo:<owner>/...`, or the immutable form
+  `repo:<owner>@<id>/...`) is the discriminator. A plain credential accepts no
+  wildcard in its subject; only a flexible credential holds a matching expression.
+
+A detection must parse the issuer and the subject out of that string and compare them
+to the allowlists. For the repoint path the same test applies to the credential after
+the change (`newValue`).
 
 ### Not one log, and not one object
 
@@ -136,7 +149,8 @@ trusted-looking name.
 
 - **Prerequisites:** the same credential-write permission.
 - **Mechanics:** same chokepoint event; `oldValue -> newValue` shows the
-  issuer/subject change rather than a first add.
+  issuer/subject change rather than a first add. The rule does not compare the two
+  values: it tests the issuer and the subject owner of each credential in `newValue`.
 - **Impact:** stealthier — the credential name looks familiar.
 
 #### Detection Data Model — `TRR9013.AZR.B`
@@ -203,7 +217,17 @@ legitimate FIC (its approved issuer sits in `oldValue`). The regex is portable (
 lookahead): it spells out the complement of the approved host one character at a time,
 so the approved host followed by a longer name (`token.actions.githubusercontent.com.attacker.example.com`)
 is unapproved too. This covers Procedure B
-(a repoint **to** an unapproved issuer makes that issuer appear in `newValue`). Match
+(a repoint **to** an unapproved issuer makes that issuer appear in `newValue`). A second
+selection reads each `Subject` of the same `newValue` and fires when it does not start
+with `repo:<approved owner>/` or `repo:<approved owner>@` (the immutable form): a
+credential with the GitHub issuer for a repository of another owner, added (A) or
+repointed (B). The approved owner is a placeholder (`example-org`) that the deployer
+sets, as the approved issuer host is. The subject test is fail-safe: a subject of a
+custom template, a flexible credential (null `Subject`) and a text that ends inside the
+approved form fire. It approves each repository of an approved owner
+([`RULE_DEFECTS.md` C22](../../../detections/RULE_DEFECTS.md#c22-entra_app_federated_credential_backdoor-the-subject-test-approves-each-repository-of-an-approved-owner-and-fires-on-each-subject-whose-owner-it-cannot-read)).
+The keys `Issuer` and `Subject` are read in PascalCase and in lower case, and only
+directly after a quote, so `TrustedIssuer` is not read as an issuer. Match
 the modified property over any element (not index 0), and do not hard-require
 `targetResources.type` `Application` (a service-principal-object FIC is
 `ServicePrincipal`). The issuer test reads only the `newValue` of the modified property
@@ -238,14 +262,16 @@ alert, and a refused write (`Failure`) still fires.
 **Demonstrated gaps.** Procedure D (use) is in sign-in logs, not audit; an attacker who
 targets the service-principal object (not the app) still hits Strategy 1 if the rule
 does not hard-require `Application`; GitHub's 2026 immutable-subject cutover (numeric
-IDs) can drift name-based subject allowlists.
+IDs) can drift name-based subject allowlists (Strategy 1 accepts the two forms for an
+approved owner name, and does not read the owner id); a credential for a repository of
+an approved owner that outside contributors can run workflows in is quiet (C22).
 
 **Coverage summary.**
 
 | Procedure | Covered by | How |
 |-----------|-----------|-----|
-| A | Strategy 1 | Entra audit, modified property FederatedIdentityCredentials, issuer not allowlisted |
-| B | Strategy 1 | same event; `oldValue -> newValue` issuer/subject change |
+| A | Strategy 1 | Entra audit, modified property FederatedIdentityCredentials; in `newValue`, an issuer that is not allowlisted, or a subject that is not a repository of an approved owner |
+| B | Strategy 1 | same event and the same test of `newValue` (the result of the repoint); the rule does not compare `oldValue` with `newValue`, and a repoint to another repository of an approved owner is quiet |
 | C | Strategy 2 | Azure Activity Log `.../federatedIdentityCredentials/write` |
 | D | — (gap) | SP sign-in logs (federated flow); minting off-platform |
 
@@ -259,8 +285,8 @@ adds a no-op FIC to a throwaway app registration (Procedure A) and a managed ide
 **not run in CI**. The proven half is committed Entra-audit and Azure-Activity-Log
 fixtures ([`detections/cloud/fixtures/trr9013/`](../../../detections/cloud/fixtures/trr9013/)):
 an attack FIC with an attacker-controlled issuer (`oidc.trr9013-attacker.example.com`)
-and a benign FIC with the allowlisted GitHub Actions issuer, which hits the same
-structural chokepoint and differs only on the issuer.
+and a benign FIC with the allowlisted GitHub Actions issuer and a repository of the
+approved owner, which hits the same structural chokepoint and differs only on the issuer.
 
 | Procedure | Test | Status |
 |-----------|------|--------|
@@ -280,12 +306,23 @@ The validator
 [`detections/validate_cloud_detections.py`](../../../detections/validate_cloud_detections.py)
 runs each rule over its attack fixture (must fire, carrying the `trr9013-` marker) and
 its benign baseline (must fire on nothing). For Strategy 1 the benign baseline is a
-legitimate GitHub-Actions FIC — same structural event, allowlisted issuer — so the pass
-proves the rule keys on the issuer and not on the FIC write alone.
+legitimate GitHub-Actions FIC — same structural event, allowlisted issuer, approved
+owner — so the pass proves the rule keys on the issuer and not on the FIC write alone.
+The sidecar cases prove the subject test: the GitHub issuer with a repository of
+another owner fires, and the same record with the approved owner does not.
 
-Prior detection art is vendor-only: Elastic "Entra ID Federated Identity Credential
-Modified" (`498e4094-60e7-11f0-8847-f661ea17fbcd`) and Datadog `def-000-y2u`. There is
-no open-source emulation of the application-FIC path and no ART atomic for FIC/OIDC.
+Prior art. Detection: Elastic "Entra ID Federated Identity Credential Modified"
+(`498e4094-60e7-11f0-8847-f661ea17fbcd`) and Datadog `def-000-y2u` alert on each
+credential write on "Update application", with no allowlist; Splunk security_content
+`bfa745d4` and the Sentinel hunting query `2a7c50a9` flag each credential write.
+Community Sentinel content tests the owner of the subject: the rule
+`FedCredCreatedForUnknownEntity` of Thomas Naunheim (it joins the repository of the
+subject with the GitHub audit log) and a hunting query of Nicola Suter (a watchlist of
+organisations); these are the nearest existing rules to Strategy 1. SigmaHQ at
+`698f091` had no rule for this credential (read on 2026-11-18). Emulation: Stratus Red
+Team emulates the application-FIC path
+(`entra-id.persistence.backdoor-application-fic`, since commit `fa8880b`, 2026-04-07)
+and the managed-identity path. No Atomic Red Team test for FIC/OIDC was found.
 
 ## References
 
@@ -299,6 +336,10 @@ no open-source emulation of the application-FIC path and no ART atomic for FIC/O
   <https://learn.microsoft.com/graph/api/resources/directoryaudit?view=graph-rest-1.0>
 - Elastic, Entra ID Federated Identity Credential Modified rule:
   <https://github.com/elastic/detection-rules/blob/main/rules/integrations/azure/persistence_entra_id_federated_identity_credential_modified.toml>
+- Stratus Red Team, entra-id.persistence.backdoor-application-fic (commit `fa8880b`):
+  <https://github.com/DataDog/stratus-red-team/blob/fa8880b/docs/attack-techniques/entra-id/entra-id.persistence.backdoor-application-fic.md>
+- GitHub, OpenID Connect reference (the issuer, the subject forms, immutable subject claims):
+  <https://docs.github.com/en/actions/reference/security/oidc>
 - Stratus Red Team, azure.persistence.backdoor-managed-identity-fic:
   <https://github.com/DataDog/stratus-red-team/blob/main/v2/internal/attacktechniques/azure/persistence/backdoor-managed-identity-fic/main.go>
 - TRR method:
