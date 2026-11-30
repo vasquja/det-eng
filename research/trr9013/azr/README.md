@@ -225,7 +225,7 @@ repointed (B). The approved owner is a placeholder (`example-org`) that the depl
 sets, as the approved issuer host is. The subject test is fail-safe: a subject of a
 custom template, a flexible credential (null `Subject`) and a text that ends inside the
 approved form fire. It approves each repository of an approved owner
-([`RULE_DEFECTS.md` C22](../../../detections/RULE_DEFECTS.md#c22-entra_app_federated_credential_backdoor-the-subject-test-approves-each-repository-of-an-approved-owner-and-fires-on-each-subject-whose-owner-it-cannot-read)).
+(a documented limit; the description of the rule states it).
 The keys `Issuer` and `Subject` are read in PascalCase and in lower case, and only
 directly after a quote, so `TrustedIssuer` is not read as an issuer. Match
 the modified property over any element (not index 0), and do not hard-require
@@ -264,7 +264,8 @@ targets the service-principal object (not the app) still hits Strategy 1 if the 
 does not hard-require `Application`; GitHub's 2026 immutable-subject cutover (numeric
 IDs) can drift name-based subject allowlists (Strategy 1 accepts the two forms for an
 approved owner name, and does not read the owner id); a credential for a repository of
-an approved owner that outside contributors can run workflows in is quiet (C22).
+an approved owner that outside contributors can run workflows in is quiet (a
+documented limit of the rule).
 
 **Coverage summary.**
 

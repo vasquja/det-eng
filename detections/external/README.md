@@ -184,7 +184,7 @@ native CloudTrail records, one for each line:
 | `T1185/aws_concurrent_sessions_from_different_ips/cloudtrail.json` | 2068 | `cf948583b0a978481ca3033c2d095ff4793b16c697a6de100dec18271067fad3` | 2 | `asl_ocsf_cloudtrail.json` |
 
 The benign view scores each rule of the log source `aws/cloudtrail` on these files.
-Two rules fire, both on `T1485/decommissioned_buckets/cloudtrail`. The yml of the
+Two rules fired in the run of 2026-11-29, both on `T1485/decommissioned_buckets/cloudtrail`. The yml of the
 directory describes the capture: an S3 bucket that its authors made public and then
 deleted.
 
@@ -193,9 +193,9 @@ deleted.
 | `T1537/aws_resource_policy_made_public.yml` | 3 and 4 (one event) | A `PutBucketPolicy` whose one statement allows `s3:GetObject` on each object of the bucket to the principal `*`, with no condition. | True positive: a real public bucket policy, the procedure of the rule. Not a false positive class, and no defect of the rule. |
 | `T1537/aws_s3_block_public_access_disabled.yml` | 5 and 6 (one event) | A `PutBucketPublicAccessBlock` that sets the four settings of the bucket to `false`. | True positive: the public access block of the bucket is off, the procedure of the rule. Not a false positive class, and no defect of the rule. |
 
-No rule fires on the other four files. The two hit pairs have no `fire` declaration:
-the owner can add one (the rule and the record are of one procedure), and then each
-is a `FIRE` row and an expected pair.
+No rule fires on the other four files. Each of the two hit pairs has a `fire` declaration
+since 2026-11-30 (the owner's decision: the rule and the record are of one procedure),
+so each is a `FIRE` row and an expected pair, and the benign view has no row now.
 
 **The excluded files** (`excluded`, product `linux`). Each is an auditd file with no
 raw SYSCALL record, which is what the auditd rules and the loader read. Each reason
@@ -243,11 +243,11 @@ pinned commit: it found no unnamed Azure, Kubernetes or GCP file.
 | `fire` | `same procedure:` | A pair that is not expected (related, other procedure, no technique in common) must fire. | the rule does not fire: `MISS` |
 
 **The declarations of 2026-11-29** (the owner's decisions; the pin `4b19e4b6`). The
-file holds 32 (the last one was added on 2026-11-30):
+file holds 34 (the last three were added on 2026-11-30):
 
 | `expect` | Pairs | Which |
 |----------|------:|-------|
-| `fire` | 3 | `T1528/entra_illicit_oauth_consent_grant.yml` on the T1098.003 datasets `azure_ad_admin_consent`, `azure_ad_bypass_admin_consent` and `azure_ad_spn_privesc`: an app-role grant of a high-privilege application permission (TRR9017.AZR.C), which the yml files under another technique. They were the three rows of the benign view before. |
+| `fire` | 5 | 2: `T1537/aws_resource_policy_made_public.yml` and `T1537/aws_s3_block_public_access_disabled.yml` on `T1485/decommissioned_buckets/cloudtrail`, a file that no yml names ("Files that no yml names" above). 3: `T1528/entra_illicit_oauth_consent_grant.yml` on the T1098.003 datasets `azure_ad_admin_consent`, `azure_ad_bypass_admin_consent` and `azure_ad_spn_privesc`: an app-role grant of a high-privilege application permission (TRR9017.AZR.C), which the yml files under another technique. They were the three rows of the benign view before. |
 | `quiet` | 1 | The same rule on `T1528/azure_ad_user_consent_blocked`: the consent has the result `failure` (a policy blocked it). |
 | `n/a`, `not in the capture:` | 4 | The two dirtyfrag rules of T1068 on the two Dirty Frag captures: no capture holds a `socket()` record. |
 | `n/a`, `another procedure:` | 24 | 14: the seven other T1537 rules on the AMI and the snapshot dataset (EC2 events only). 3: the three AWS rules of T1078.004 on a root console login. 2: the Entra federated sign-in rule on user sign-ins. 3: the device-code rule on the three consent datasets. 1: the token-request rule on a get of a Secret. 1: the Entra federated-credential rule on a client secret that is added to an application. |
