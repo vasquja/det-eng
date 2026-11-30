@@ -358,12 +358,18 @@ Design 4.3 gives 39, 18, 12, 112 and 6; these numbers match none of these bases.
   and the job passed on `main` at `c714d30` (run 44581577886).
 - **C21 is closed** (2026-11-29). The rule also reads the owner of the subject and the
   lower-case keys, so the pair on `T1098.001/azure_ad_federated_identity_credential`
-  is `FIRE` on line 1 and needs no declaration. The limits that stay are the open
-  entry C22. The pair on `T1098.001/azure_ad_service_principal_credentials` has the
+  is `FIRE` on line 1 and needs no declaration. The limits that stay are in the
+  description of the rule: the owner deleted the entry C22 that held them
+  (2026-11-30), so TRR9013.AZR.A is `Proven` again. The pair on `T1098.001/azure_ad_service_principal_credentials` has the
   `n/a` declaration `another procedure:` (a client secret added; the owner's decision
   of 2026-11-29, written after the change to the rule because a declaration holds
   the digest of the rule). The run now gives 40 expected pairs: 11 fire, 0 miss and
   29 declared, and `--enforce` exits 0. The job stays in shadow mode until R3b.
+- **The two hits of the benign view have `fire` declarations** (the owner's decision
+  of 2026-11-30): `T1537/aws_resource_policy_made_public.yml` and
+  `T1537/aws_s3_block_public_access_disabled.yml` on
+  `T1485/decommissioned_buckets/cloudtrail`. The run gives 42 expected pairs: 13 fire,
+  0 miss and 29 declared, and the benign view has no hit.
 
 Note for R3c. The benign view is a part of `detections/check_external_records.py`
 (`detections/README.md`, "External records", **Benign view**).
@@ -401,7 +407,8 @@ Note for R3c. The benign view is a part of `detections/check_external_records.py
   `T1537/aws_s3_block_public_access_disabled.yml` on a `PutBucketPublicAccessBlock`
   that sets the four settings to `false`. Both are true positives of the procedure of
   the rule (the capture is a bucket that its authors made public), not a false
-  positive class and not a defect. They have no `fire` declaration (section 4).
+  positive class and not a defect. Each has a `fire` declaration since 2026-11-30
+  (the note for R3), so the view has no hit now.
 - **Done** (2026-11-30). PR-2 merged with #97, and the job `external-records` passed
   on `main` at `0742281` with the 32 datasets (run 46355867211).
 - **Limits that stay.** The gate does not prove that no other yml of
@@ -511,7 +518,6 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | Labels, the off switch, `null-safety` as a required check | `setup/repository-settings.md`, steps 1 to 5 | |
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
-| Optional: a `fire` declaration for each of the two hits of the benign view on `T1485/decommissioned_buckets/cloudtrail` (true positives of two T1537 rules) | `detections/external/README.md`, "Files that no yml names"; the note for R3c | |
 
 ## 5. New detections
 

@@ -187,6 +187,14 @@
     },
     {
       "rule": "T1537/aws_resource_policy_made_public.yml",
+      "dataset": "T1485/decommissioned_buckets/cloudtrail",
+      "expect": "fire",
+      "why": "same procedure: lines 3 and 4 are one `PutBucketPolicy` of s3.amazonaws.com (the event is in the file two times) whose statement `AllowPublicRead` allows s3:GetObject to the principal `*` with no condition: a resource-based policy that is made public, the procedure of the rule (TRR9019). No yml names the file; its folder is T1485, which is no tag of the rule.",
+      "rule_digest": "43e98f7ae0cedd3ccb67027d9b0552d306d668b2876609d19a2cd60661ad8b47",
+      "sha256": "ef07feb9a4350482e319a4bda9724fd36c452b0e7a19ef8c8dc7dfbf7e5fc38f"
+    },
+    {
+      "rule": "T1537/aws_resource_policy_made_public.yml",
       "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
       "expect": "n/a",
       "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads the write of a resource-based policy (PutBucketPolicy, SetRepositoryPolicy, PutKeyPolicy, PutResourcePolicy, SetTopicAttributes, SetQueueAttributes, AddPermission*).",
@@ -200,6 +208,14 @@
       "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads the write of a resource-based policy (PutBucketPolicy, SetRepositoryPolicy, PutKeyPolicy, PutResourcePolicy, SetTopicAttributes, SetQueueAttributes, AddPermission*).",
       "rule_digest": "43e98f7ae0cedd3ccb67027d9b0552d306d668b2876609d19a2cd60661ad8b47",
       "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_s3_block_public_access_disabled.yml",
+      "dataset": "T1485/decommissioned_buckets/cloudtrail",
+      "expect": "fire",
+      "why": "same procedure: lines 5 and 6 are one `PutBucketPublicAccessBlock` of s3.amazonaws.com (the event is in the file two times) that sets the four settings of the public access block of the bucket to false: the public access block is disabled, the procedure of the rule (TRR9019). No yml names the file; its folder is T1485, which is no tag of the rule.",
+      "rule_digest": "4b801322d07901d4ad92866bb42b8d766702519ff121bb232f5438be3053a143",
+      "sha256": "ef07feb9a4350482e319a4bda9724fd36c452b0e7a19ef8c8dc7dfbf7e5fc38f"
     },
     {
       "rule": "T1537/aws_s3_block_public_access_disabled.yml",

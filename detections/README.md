@@ -2476,8 +2476,9 @@ read or write `benign/scores.json`, `benign/budgets.json` or any other file of
 `benign/` (`test_external.py` proves both). The view scores only the pinned datasets:
 those that a yml names, and the five CloudTrail files that no yml names
 ([`external/README.md`](external/README.md#files-that-no-yml-names)). The run of
-2026-11-29 gives two rows, both on `T1485/decommissioned_buckets/cloudtrail`; the
-same section says why each is a true positive of its rule.
+2026-11-29 gave two rows, both on `T1485/decommissioned_buckets/cloudtrail`; the
+same section says why each is a true positive of its rule. Each has a `fire`
+declaration since 2026-11-30, so it is a `FIRE` row and the view has no row now.
 
 ## Status
 
