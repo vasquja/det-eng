@@ -164,6 +164,9 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None, attack=None)
     Returns {key: entry}."""
     cache = os.path.join(tree.home, CACHE)
     os.makedirs(cache, exist_ok=True)
+    # The file of the excluded entry: an online run compares it with its pin (R3b).
+    with open(os.path.join(cache, sha(EXCLUDED_BYTES)), "wb") as fh:
+        fh.write(EXCLUDED_BYTES)
     entries = {}
     for key, body in bodies.items():
         path, fmt, sourcetype, technique, name = SET[key] if key in SET else BENIGN_SET[key]
@@ -195,6 +198,32 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None, attack=None)
     # real declarations against the real SOURCES.json.
     declare(tree)
     return entries
+
+
+def plant_origins(tree):
+    """Put into the cache of the gate what an online run compares with its origins, so
+    that an online run needs no network for them: the LICENSE (the copy of the
+    repository has its sha256) and a syscall table. The table of the kernel is not in
+    the repository, so the copy of syscalls_x86_64.json gets the sha256 and the size
+    of a constructed table that gives the same rows."""
+    cache = os.path.join(tree.home, CACHE)
+    os.makedirs(cache, exist_ok=True)
+    with open(tree.path(SOURCES), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    with open(tree.path(doc["licence_copy"]), "rb") as fh:
+        licence = fh.read()
+    with open(os.path.join(cache, sha(licence)), "wb") as fh:
+        fh.write(licence)
+    table = {}
+
+    def change(doc):
+        abi = doc["source"]["abis"][0]
+        text = "".join(f"{n}\t{abi}\t{name}\n" for n, name in doc["syscalls"].items()).encode()
+        doc["source"].update(sha256=sha(text), size=len(text))
+        table["bytes"] = text
+    tree.edit_json(SYSCALLS, change)
+    with open(os.path.join(cache, sha(table["bytes"])), "wb") as fh:
+        fh.write(table["bytes"])
 
 
 def plant_unnamed(tree, body, names=UNNAMED_OTHER, excluded=True, attack=None):
@@ -950,7 +979,9 @@ class ExternalRecords(gatelib.StartedTogether):
 
     GATE = GATE
     PARTS = gatelib.DETECTIONS
-    RUNS = ("constructed", "constructed_enforce", "hash_mismatch", "miss_enforce", "miss_shadow",
+    RUNS = ("base_same", "base_not_read", "base_no_pair", "base_not_a_report",
+            "base_with_errors", "ci_step", "ci_step_no_origin", "ci_step_excluded_absent", "excluded_other_bytes",
+            "excluded_yml_names", "constructed", "constructed_enforce", "hash_mismatch", "miss_enforce", "miss_shadow",
             "declared_quiet_fired", "stale_na", "known_miss_fires", "declared_fire_miss",
             "declared_no_record", "unavailable_enforce", "origins_enforce",
             "unavailable_one_shadow", "not_a_record", "count_changed", "line_not_object",
@@ -961,11 +992,22 @@ class ExternalRecords(gatelib.StartedTogether):
             "self_declared_plain", "benign_view", "benign_view_enforce", "benign_view_declared",
             "benign_view_stale", "unnamed", "unnamed_enforce", "unnamed_quiet_enforce",
             "unnamed_fire", "unnamed_na", "unnamed_named", "unnamed_named_old_schema")
-    STEP = ("detection-quality.yml", "external-records", f"{GATE} --markdown")
+    STEP = ("detection-quality.yml", "external-records", f"{GATE} --enforce")
 
     @classmethod
     def start_gate(cls, tree):
-        """The CI step (shadow), as the job runs it."""
+        """The CI step without its --enforce: the shadow run (no verdict fails it; a
+        structural fault does). The job runs the step with --enforce (start_ci())."""
+        step = gatelib.ci_step(*cls.STEP)
+        assert step.run.count(" --enforce ") == 1, step.run
+        return tree.start_step(step._replace(run=step.run.replace(" --enforce ", " ")))
+
+    @classmethod
+    def start_ci(cls, tree):
+        """The CI step as the job runs it (--enforce, online). The suite has no
+        network: plant_origins() puts the LICENSE and a syscall table into the cache,
+        and the datasets of the constructed set are there too."""
+        plant_origins(tree)
         return tree.start_step(gatelib.ci_step(*cls.STEP))
 
     @classmethod
@@ -1122,6 +1164,102 @@ class ExternalRecords(gatelib.StartedTogether):
     def begin_unavailable_enforce(cls, tree):
         cls.remove_cached(tree, cls.standard(tree)["snapshot"])
         return cls.start_enforce(tree)
+
+    # --base-report (R3b): the report of a run on the base branch, and a run on the head.
+    @classmethod
+    def base_report(cls, tree):
+        """Run the gate on the constructed set for the snapshot rule and return the
+        path of its JSON report: the report of the base branch."""
+        cls.standard(tree)
+        path = tree.out("base.json")
+        result = tree.run(cls.GATE, "--offline", "--rule", RULES["snapshot"], "--json", path)
+        assert result.returncode == 0, result.describe()
+        return path
+
+    @classmethod
+    def start_head(cls, tree, base, *more):
+        return tree.start(cls.GATE, "--offline", "--rule", RULES["snapshot"],
+                          "--base-report", base, *more)
+
+    @classmethod
+    def begin_base_same(cls, tree):
+        return cls.start_head(tree, cls.base_report(tree))
+
+    @classmethod
+    def begin_base_not_read(cls, tree):
+        # The head changes the log source of the rule: its dataset holds no record of
+        # that log source, so the pair is NOT READ, and --enforce alone has no MISS.
+        base = cls.base_report(tree)
+        tree.replace(RULES["snapshot"], "  service: cloudtrail\n", "  service: guardduty\n")
+        return cls.start_head(tree, base, "--enforce")
+
+    @classmethod
+    def begin_base_no_pair(cls, tree):
+        # The head changes the product of the rule: no pair with a CloudTrail dataset.
+        base = cls.base_report(tree)
+        tree.replace(RULES["snapshot"], "  product: aws\n", "  product: gcp\n")
+        return cls.start_head(tree, base)
+
+    @classmethod
+    def begin_base_not_a_report(cls, tree):
+        cls.standard(tree)
+        base = tree.out("base.json")
+        with open(base, "w", encoding="utf-8") as fh:
+            fh.write('{"pairs": [{"rule": 1}]}\n')
+        return cls.start_head(tree, base)
+
+    @classmethod
+    def begin_base_with_errors(cls, tree):
+        base = cls.base_report(tree)
+        with open(base, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        doc["errors"] = ["planted: an origin did not answer"]
+        with open(base, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+        return cls.start_head(tree, base)
+
+    @classmethod
+    def begin_ci_step(cls, tree):
+        # The step of the job, on the constructed set: most rules of the four
+        # techniques miss their dataset, and no declaration says why.
+        cls.standard(tree)
+        return cls.start_ci(tree)
+
+    @classmethod
+    def begin_ci_step_no_origin(cls, tree):
+        # The step of the job with no network and no LICENSE or syscall table in the
+        # cache: an origin that does not answer.
+        cls.standard(tree)
+        return tree.start_step(gatelib.ci_step(*cls.STEP))
+
+    @classmethod
+    def begin_ci_step_excluded_absent(cls, tree):
+        # The step of the job when the origin does not give an excluded file.
+        cls.standard(tree)
+        os.remove(os.path.join(tree.home, CACHE, EXCLUDED["sha256"]))
+        return cls.start_ci(tree)
+
+    @classmethod
+    def begin_excluded_other_bytes(cls, tree):
+        # The cached file of the excluded entry has other bytes than its pin.
+        cls.standard(tree)
+        with open(os.path.join(tree.home, CACHE, EXCLUDED["sha256"]), "ab") as fh:
+            fh.write(b"one more line\n")
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_excluded_yml_names(cls, tree):
+        # An excluded entry says that no yml names its file, and its yml names it.
+        cls.standard(tree)
+        yml = YML.format(description="constructed by detections/tests", technique="T1537",
+                         path=UNNAMED_EXCLUDED["path"], sourcetype="aws:cloudtrail").encode()
+        cache = os.path.join(tree.home, CACHE)
+        for blob in (UNNAMED_EXCLUDED_BYTES, yml):
+            with open(os.path.join(cache, sha(blob)), "wb") as fh:
+                fh.write(blob)
+        entry = dict(UNNAMED_EXCLUDED, yml=UNNAMED_YML, yml_sha256=sha(yml))
+        tree.edit_json(SOURCES, lambda doc: doc["excluded"].append(entry))
+        return cls.start_gate(tree)
 
     @classmethod
     def begin_origins_enforce(cls, tree):
@@ -1678,11 +1816,15 @@ class ExternalRecords(gatelib.StartedTogether):
         """The CI step on the unmodified copy: no cache and no network, so each dataset
         is UNAVAILABLE (a row and a ::warning) and the run fails as vacuous."""
         good = self.good()
-        n = len(good.read_json(SOURCES)["datasets"])
+        doc = good.read_json(SOURCES)
+        # A row for each dataset, for each excluded file (R3b: an online run compares
+        # it with its pin), and one for each of the two origin files.
+        n = len(doc["datasets"]) + len(doc["excluded"])
         _, result = self.started()
-        # A row for each dataset, and one for each of the two origin files.
-        self.assertEqual(len(re.findall(r"^UNAVAILABLE \S+: ", result.output, re.MULTILINE)),
-                         n + 2, result.describe())
+        self.assertEqual(len(re.findall(r"^UNAVAILABLE \S+(?: \(excluded\))?: ", result.output,
+                                        re.MULTILINE)), n + 2, result.describe())
+        self.assertEqual(len(re.findall(r"^UNAVAILABLE \S+ \(excluded\): ", result.output,
+                                        re.MULTILINE)), len(doc["excluded"]), result.describe())
         for name in ("LICENSE", "syscall_64.tbl"):
             self.assertRegex(result.output, re.compile(rf"^UNAVAILABLE {re.escape(name)}: ",
                                                        re.MULTILINE))
@@ -1850,6 +1992,88 @@ class ExternalRecords(gatelib.StartedTogether):
         self.assert_rejects(result, r"^ERROR --enforce: LICENSE and syscall_64\.tbl UNAVAILABLE: "
                             r"not compared with the origin$", exit_code=2)
         self.assertEqual(result.output.count("ERROR "), 1, result.describe())
+
+    def test_the_ci_step_fails_on_a_verdict(self):
+        """Roadmap item R3b: the job runs the step with --enforce. On the constructed
+        set a MISS without a declaration fails the step (exit 1), and the run compared
+        the LICENSE and the syscall table (from the cache; no row is UNAVAILABLE)."""
+        _, result = self.started("ci_step")
+        self.assert_rejects(result, rf"^MISS      \S+ on {self.id_of('snapshot')}  0 of 1 "
+                            r"record\(s\); ", exit_code=1)
+        self.assertRegex(result.output, re.compile(
+            r"; 4 dataset\(s\) read, 0 unavailable; enforce: [1-9]\d* verdict\(s\) fail$",
+            re.MULTILINE))
+        self.assertNotIn("UNAVAILABLE", result.output)
+        self.assertNotIn("ERROR ", result.output)
+        for name in ("LICENSE of", "syscall_64.tbl of"):
+            self.assertRegex(result.output, re.compile(rf"^SOURCE    {name} .* ok \(cache\)",
+                                                       re.MULTILINE))
+
+    def test_rejects_a_pair_that_the_base_read_and_the_head_does_not(self):
+        """Roadmap item R3b, --base-report: a change of the log source or of the
+        product of a rule takes its same-technique pair away from the gate. --enforce
+        alone finds no MISS then; the comparison with the report of the base fails."""
+        key, ds = re.escape(rule_key(RULES["snapshot"])), self.id_of("snapshot")
+        _, same = self.started("base_same")
+        self.assert_accepts(same, r"^Base ratchet against \S+: 1 same-technique pair\(s\) that "
+                            r"the base read were compared; 0 no longer read$")
+        _, result = self.started("base_not_read")
+        self.assert_rejects(result, rf"^NO LONGER READ {key} on {ds}: the base branch read the "
+                            r"pair \(its verdict: fire\); this tree gives it as NOT READ\. ",
+                            exit_code=1)
+        self.assertRegex(result.output, re.compile(rf"^NOT READ  {key} on {ds}: ", re.MULTILINE))
+        self.assertRegex(result.output, re.compile(r"enforce: 0 verdict\(s\) fail$",
+                                                   re.MULTILINE))
+        _, gone = self.started("base_no_pair")
+        self.assert_rejects(gone, rf"^NO LONGER READ {key} on {ds}: the base branch read the "
+                            r"pair \(its verdict: fire\); this tree gives no pair for it\. ",
+                            exit_code=1)
+        self.assertRegex(gone.output, re.compile(r"1 same-technique pair\(s\) that the base read "
+                                                 r"were compared; 1 no longer read$", re.MULTILINE))
+
+    def test_rejects_a_base_report_that_it_cannot_compare(self):
+        _, result = self.started("base_not_a_report")
+        self.assert_rejects(result, r"^ERROR --base-report \S+: not a report of this gate "
+                            r"\(ValueError: `pairs` is not a list of ", exit_code=2)
+        _, errors = self.started("base_with_errors")
+        self.assert_rejects(errors, r"^ERROR --base-report \S+: not a report of this gate "
+                            r"\(ValueError: the base run had 1 error\(s\)", exit_code=2)
+
+    def test_the_ratchet_job_compares_the_pairs_with_the_base(self):
+        step = gatelib.ci_step("detection-quality.yml", "sufficiency-ratchet",
+                               f"{GATE} --base-report")
+        run = " ".join(step.run.replace("\\\n", " ").split())
+        self.assertIn(f'(cd "$base" && python3 {GATE} --json "$RUNNER_TEMP/external-base.json")',
+                      run)
+        self.assertIn(f'python3 {GATE} --base-report "$RUNNER_TEMP/external-base.json"', run)
+        self.assertRegex(run, r'exit "\$rc"$')
+
+    def test_an_online_run_compares_each_excluded_file_with_its_pin(self):
+        """Roadmap item R3b: the gate reads no record of an excluded file, so an online
+        run checks that the entry names a file of the commit: its sha256 and size, and
+        for an `unnamed` entry that its yml does not name the file."""
+        _, result = self.started("ci_step")
+        self.assertRegex(result.output, re.compile(
+            r"^SOURCE    1 of 1 excluded file\(s\): sha256 and size agree", re.MULTILINE))
+        _, absent = self.started("ci_step_excluded_absent")
+        self.assert_rejects(absent, r"^ERROR --enforce: 1 excluded file\(s\) UNAVAILABLE: not "
+                            r"compared with the origin$", exit_code=2)
+        self.assertRegex(absent.output, re.compile(
+            rf"^UNAVAILABLE {re.escape(EXCLUDED['id'])} \(excluded\): ", re.MULTILINE))
+        self.assertRegex(absent.output, re.compile(r"; 4 dataset\(s\) read, 0 unavailable; ",
+                                                   re.MULTILINE))
+        _, other = self.started("excluded_other_bytes")
+        self.assert_rejects(other, rf"^ERROR HASH MISMATCH {re.escape(EXCLUDED['id'])} "
+                            r"\(excluded\): ", exit_code=2)
+        _, names = self.started("excluded_yml_names")
+        self.assert_rejects(names, rf"^ERROR {re.escape(UNNAMED_EXCLUDED['id'])}: SOURCES\.json "
+                            r"says that no yml names the file \(unnamed\); the yml \S+ at the "
+                            r"commit names the path ", exit_code=2)
+
+    def test_the_ci_step_fails_when_an_origin_does_not_answer(self):
+        _, result = self.started("ci_step_no_origin")
+        self.assert_rejects(result, r"^ERROR --enforce: LICENSE and syscall_64\.tbl UNAVAILABLE: "
+                            r"not compared with the origin$", exit_code=2)
 
     def test_shadow_reports_one_unavailable_dataset_and_exits_0(self):
         _, result = self.started("unavailable_one_shadow")
@@ -2028,10 +2252,12 @@ class ExternalRecordsJob(unittest.TestCase):
 
     def test_the_job_runs_the_lint_and_the_report(self):
         gatelib.ci_step("detection-quality.yml", "external-records", f"{GATE} --lint")
-        step = gatelib.ci_step("detection-quality.yml", "external-records", f"{GATE} --markdown")
+        step = gatelib.ci_step("detection-quality.yml", "external-records", f"{GATE} --enforce")
         self.assertIn('--json "$RUNNER_TEMP/external-records.json"', " ".join(step.run.split()))
         self.assertNotIn("|", step.run, "a pipe can lose the exit code of the gate")
-        self.assertNotIn("--enforce", step.run, "R3 runs in shadow mode; R3b makes it --enforce")
+        self.assertEqual(" ".join(step.run.replace("\\\n", " ").split())
+                         .count(f"{GATE} --enforce --markdown"), 1,
+                         "roadmap item R3b: the job runs the report with --enforce")
 
     def test_the_job_has_no_condition_and_no_cache(self):
         for key in ("if", "needs", "continue-on-error"):
@@ -2048,7 +2274,9 @@ class ExternalRecordsJob(unittest.TestCase):
         of external_records.py against the timeout of the job: a run whose origins do
         not answer makes at most 2 + one request for each dataset that waits (the
         LICENSE, the syscall table, the yml of each dataset), and ends before the
-        deadline; the deadline leaves 300 s of the job for the other steps."""
+        deadline; the deadline leaves 300 s of the job for the other steps. The run asks
+        for the excluded files after the datasets (R3b), and the deadline ends those
+        requests too: a request after it is UNAVAILABLE without a connection."""
         consts = {}
         with open(os.path.join(gatelib.REPO, "detections", "external_records.py"),
                   encoding="utf-8") as fh:
@@ -2949,7 +3177,8 @@ class ExternalLoaders(gatelib.GateCase):
                                   r"\(0\.8 s\) passed during the request$")
         self.assertGreater(elapsed, 0.7)
         self.assertLess(elapsed, 0.8 + slack)
-        datasets = len(self.good().read_json(SOURCES)["datasets"])
+        doc = self.good().read_json(SOURCES)
+        datasets = len(doc["datasets"]) + len(doc["excluded"])      # each file of the pins
         for name in ("silent_run", "trickle_run"):
             with self.subTest(name):
                 run = out[name]

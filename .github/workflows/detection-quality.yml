@@ -144,15 +144,16 @@ name: detection-quality
 #                      other workflows, in their offline modes. Three legs of a
 #                      matrix run one shard of the test classes each (gatelib.py
 #                      --shard K/3). Not a required check.
-#   external-records   SHADOW. Each rule on the datasets of splunk/attack_data of its
+#   external-records   ENFORCED (--enforce). Each rule on the datasets of splunk/attack_data of its
 #                      technique, pinned by a full commit and a sha256 in
 #                      detections/external/SOURCES.json (detections/
 #                      check_external_records.py; detections/README.md, "External
 #                      records"), and on the other pinned datasets of its log source
 #                      (the benign view, R3c: a BENIGN-VIEW row is triage, never a
-#                      verdict or a budget). A verdict (a MISS, a declaration that does
-#                      not hold) never fails this job; a structural fault does (exit
-#                      2). Not a required check: roadmap item R3b makes it --enforce.
+#                      verdict or a budget). A verdict (a MISS, an UNPINNED hit, a
+#                      declaration that does not hold) fails this job (exit 1), and so
+#                      does a structural fault or an origin that does not answer (exit
+#                      2). Not a required check yet: that is the owner's step (R3b).
 #
 # No paths: filter on pull_request, so these checks ALWAYS report on a PR. None of
 # them is a required check in the main ruleset yet, and GitHub's native auto-merge
@@ -714,6 +715,52 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
+      - name: Fail on any external-record pair that the base read and the head does not
+        # Roadmap item R3b. A change of the log source or the product of a rule takes
+        # its same-technique pairs away from check_external_records.py, and a MISS with
+        # them, so --enforce alone passes such a change. The base report comes from the
+        # base's own copy of the gate and of the pins; a verdict does not fail that
+        # (shadow) run. Fails closed: no base tree, a base run that writes no report, or
+        # a base report with errors (an origin that did not answer) fails the step.
+        # Runs even when a step above failed, so the summary shows each comparison.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/base-tree"
+          if [ ! -e "$base/.git" ]; then
+            echo "::error title=sufficiency-ratchet::the base tree was not checked out"
+            exit 1
+          fi
+          if [ ! -f "$base/detections/check_external_records.py" ]; then
+            echo "::notice title=sufficiency-ratchet::the base has no detections/check_external_records.py; no external-record pairs to ratchet against"
+            exit 0
+          fi
+          pip install --quiet -r detections/requirements.txt
+          rm -f "$RUNNER_TEMP/external-base.json"
+          (cd "$base" && python3 detections/check_external_records.py \
+            --json "$RUNNER_TEMP/external-base.json") > "$RUNNER_TEMP/external-base.out" 2>&1 || true
+          if [ ! -s "$RUNNER_TEMP/external-base.json" ]; then
+            echo "::error title=sufficiency-ratchet::the base's check_external_records.py wrote no report"
+            cat "$RUNNER_TEMP/external-base.out"
+            exit 1
+          fi
+          tail -n 1 "$RUNNER_TEMP/external-base.out"
+          rc=0
+          python3 detections/check_external_records.py \
+            --base-report "$RUNNER_TEMP/external-base.json" \
+            > /tmp/external-ratchet.out 2>&1 || rc=$?
+          grep -E '^(NO LONGER READ|Base ratchet|ERROR|Summary)' /tmp/external-ratchet.out || true
+          {
+            echo '## External-records ratchet (vs the base branch)'
+            echo ''
+            echo 'A same-technique pair that the base branch read and that the head gives as NOT READ, or does not give, fails.'
+            echo ''
+            echo '```'
+            grep -E '^(NO LONGER READ|Base ratchet|ERROR|Summary)' /tmp/external-ratchet.out || cat /tmp/external-ratchet.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
   benign-corpus:
     name: benign-corpus
     runs-on: ubuntu-latest
@@ -1142,15 +1189,19 @@ jobs:
             --shard ${{ matrix.shard }}/3 --summary "$GITHUB_STEP_SUMMARY"
 
   external-records:
-    # SHADOW (roadmap item R3). Each rule on the datasets of splunk/attack_data of its
+    # ENFORCED (roadmap item R3b). Each rule on the datasets of splunk/attack_data of its
     # technique (detections/README.md, "External records"), and on the other datasets
     # of its log source (the benign view, R3c: a BENIGN-VIEW row in no mode fails, and
     # the job reads and writes no file of detections/benign/). The datasets are pinned
-    # by a full commit and a sha256 in detections/external/SOURCES.json. No verdict
-    # fails this job: a MISS is a row of the report. A structural fault fails it (exit 2): a
+    # by a full commit and a sha256 in detections/external/SOURCES.json. A verdict fails
+    # this job (exit 1): a MISS without a declaration, a hit that is on no pinned attack
+    # record (a MISS) or on a dataset with no pin (UNPINNED), and a declaration that is
+    # stale or that a hit contradicts. A structural fault fails it (exit 2): a
     # malformed SOURCES.json or expectations.json, a HASH MISMATCH, a record count or a
     # yml at the commit that does not agree with the pin, a line that is not a record of
-    # its format, or a run that read no dataset. The job downloads the files on each run
+    # its format, a run that read no dataset, and a dataset, a LICENSE or a syscall table
+    # that an origin does not give (UNAVAILABLE: the run did not check what it pins, so
+    # an origin that does not answer fails the job). The job downloads the files on each run
     # (about 1.3 MB: the datasets from media.githubusercontent.com; the ymls, the LICENSE
     # and the kernel's syscall table from raw.githubusercontent.com) and uses no cache
     # action.
@@ -1178,10 +1229,10 @@ jobs:
       - name: Lint the pins and the declarations (offline)
         run: python3 detections/check_external_records.py --lint
 
-      - name: Run each rule on the pinned datasets of its technique (shadow)
+      - name: Run each rule on the pinned datasets of its technique (--enforce)
         # No pipe: the step's exit code is the script's.
         run: |
-          python3 detections/check_external_records.py \
+          python3 detections/check_external_records.py --enforce \
             --markdown "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/external-records.json"
 
       - name: Upload the report

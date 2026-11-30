@@ -70,6 +70,8 @@ wrote):
                         a dataset of its log source with no technique in common (no
                         pair above), with the distinct events of the hits; triage for a
                         human, never a verdict and never a budget
+  NO LONGER READ <rule> on <id>   --base-report: the base branch read the pair, and
+                        this tree gives it as NOT READ or gives no pair (exit 1)
   UNAVAILABLE <id>      not in the cache and no download (also a ::warning); also
                         the LICENSE or syscall_64.tbl of an online run. Each step of
                         a request waits at most 15 s, and the network work of a run
@@ -104,7 +106,10 @@ of the rule (check_sufficiency.detection_digest) and the sha256 of the dataset:
 
 Exit codes:
   0  shadow mode (the default): no verdict fails the run.
-  1  --enforce only: a MISS without a declaration, an UNPINNED hit, a STALE declaration, a declared
+  1  with --base-report, in each mode: a same-technique pair that the report of the
+     base branch read and that this run gives as NOT READ or does not give (a `NO
+     LONGER READ` row).
+     --enforce only: a MISS without a declaration, an UNPINNED hit, a STALE declaration, a declared
      quiet that fired, an n/a that fired, a known-miss that fires, or a declared
      fire that missed. Never a BENIGN-VIEW row.
   2  in every mode, a structural fault: a malformed SOURCES.json, expectations.json
@@ -133,6 +138,7 @@ Usage:
     python3 detections/check_external_records.py             # shadow, as CI runs it
     python3 detections/check_external_records.py --enforce
     python3 detections/check_external_records.py --offline --cache DIR --rule PATH
+    python3 detections/check_external_records.py --base-report BASE.json   # the base ratchet
     python3 detections/check_external_records.py --suggest   # draft declarations
     python3 detections/check_external_records.py --draft DATA_PATH YML_PATH
 """
@@ -334,6 +340,7 @@ class Report:
         self.drafts = []
         self.failing = 0        # verdicts that fail --enforce
         self.benign = []        # the BENIGN-VIEW hit pairs (R3c): triage, never a verdict
+        self.no_longer_read = []    # --base-report: pairs that the base read (R3b)
         self.benign_counts = {"pairs": 0, "rules": 0, "datasets": 0, "hit_pairs": 0,
                               "distinct_events": 0}
         self.broken = set()     # rules that did not compile or run in the benign view
@@ -385,6 +392,7 @@ class Report:
                            "excluded_unnamed": self.excluded_unnamed,
                            "unavailable": self.unavailable,
                            "benign_view": self.benign, "benign_view_counts": self.benign_counts,
+                           "no_longer_read": self.no_longer_read,
                            "errors": self.errors, "summary": summary, "exit": code},
                           fh, indent=2, sort_keys=True)
                 fh.write("\n")
@@ -532,6 +540,44 @@ def verify_origins(report, sources, table_doc, cache, deadline):
         origin_unavailable(report, ORIGINS[1], e, f" of Linux {src['tag']}")
     except (xr.Fault, UnicodeDecodeError) as e:
         report.error(e)
+
+
+def verify_excluded(report, sources, cache, deadline):
+    """Online only (roadmap item R3b): each file of `excluded` at its origin. The gate
+    reads no record of an excluded file, so without this check nothing shows that an
+    entry names a file of the commit: the bytes must have the pinned sha256 and size,
+    and the yml of an entry (when it gives one) its sha256. The yml of an `unnamed`
+    entry must not name the file. Returns the number of entries that agree."""
+    ok = 0
+    for e in sorted(sources["excluded"], key=lambda e: e["id"]):
+        what = f"{e['id']} (excluded)"
+        try:
+            _, _, bad = xr.obtain(cache, e["sha256"], e["size"],
+                                  xr.data_url(sources["commit"], e["path"]), False, what,
+                                  deadline)
+            if bad:
+                report.error(bad)
+            if "yml" in e and "yml_sha256" in e:
+                yml, _, bad = xr.obtain(cache, e["yml_sha256"], None,
+                                        xr.meta_url(sources["commit"], e["yml"]), False,
+                                        f"{what} (yml {e['yml']})", deadline)
+                if bad:
+                    report.error(bad)
+                problems = xr.check_yml(e, yml) if "unnamed" in e else []
+                for p in problems:
+                    report.error(p)
+                if problems:
+                    continue
+            ok += 1
+        except xr.Unavailable as exc:
+            report.row("unavailable", f"UNAVAILABLE {what}: {exc}")
+            report.warn(f"UNAVAILABLE {what}: {exc}")
+            report.unavailable.append({"dataset": e["id"], "excluded": True, "why": str(exc)})
+        except xr.Fault as exc:
+            report.error(exc)
+    report.note(f"SOURCE    {ok} of {len(sources['excluded'])} excluded file(s): sha256 and "
+                "size agree with the origin or the cache")
+    return ok
 
 
 def read_one(report, ds, commit, cache, offline, syscalls, deadline):
@@ -851,6 +897,52 @@ def excluded_rows(report, sources, rules):
                 report.excluded.append({"rule": rule.key, "dataset": e["id"], "why": e["why"]})
 
 
+def base_ratchet(report, path, rules):
+    """--base-report (roadmap item R3b): a same-technique pair that the report of the
+    base branch read, and that this run gives as NOT READ or does not give, is a `NO
+    LONGER READ` row and fails the run (exit 1, in each mode). A change of the log
+    source or of the product of a rule takes its pairs away from the gate, and a MISS
+    with them: without this check such a change passes --enforce. A human decides
+    such a change. Compared: the pairs of the rules of this run whose file is in both
+    trees, on the datasets that this run read."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        base = doc["pairs"]
+        if not (isinstance(base, list) and all(
+                isinstance(p, dict) and all(isinstance(p.get(k), str)
+                                            for k in ("rule", "dataset", "relation", "verdict"))
+                for p in base)):
+            raise ValueError("`pairs` is not a list of {rule, dataset, relation, verdict}")
+        if doc.get("errors"):
+            raise ValueError(f"the base run had {len(doc['errors'])} error(s), so its pairs "
+                             "are not all the pairs of the base")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        report.error(f"--base-report {path}: not a report of this gate "
+                     f"({type(e).__name__}: {e}); the run cannot compare the pairs")
+        return
+    head = {(p["rule"], p["dataset"]): p["verdict"] for p in report.pairs}
+    keys = {r.key for r in rules}
+    read = {d["id"] for d in report.datasets}
+    compared = 0
+    for p in sorted(base, key=lambda p: (p["rule"], p["dataset"])):
+        if p["relation"] != "same" or p["verdict"] == "not read" \
+                or p["rule"] not in keys or p["dataset"] not in read:
+            continue
+        compared += 1
+        now = head.get((p["rule"], p["dataset"]))
+        if now is None or now == "not read":
+            state = "gives it as NOT READ" if now else "gives no pair for it"
+            report.row("no-longer-read", f"NO LONGER READ {p['rule']} on {p['dataset']}: the base "
+                       f"branch read the pair (its verdict: {p['verdict']}); this tree {state}. "
+                       "A change of the log source or the product of a rule hides a MISS: a "
+                       "human decides it")
+            report.no_longer_read.append({"rule": p["rule"], "dataset": p["dataset"],
+                                          "base_verdict": p["verdict"]})
+    report.note(f"Base ratchet against {path}: {compared} same-technique pair(s) that the base "
+                f"read were compared; {len(report.no_longer_read)} no longer read")
+
+
 def summarise(report, rules, args):
     pairs = report.pairs
     count = lambda *v: sum(1 for p in pairs if p["verdict"] in v)    # noqa: E731
@@ -874,7 +966,8 @@ def summarise(report, rules, args):
 
 
 def dataset_unavailable(report):
-    return [u for u in report.unavailable if u["dataset"] not in ORIGINS]
+    return [u for u in report.unavailable
+            if u["dataset"] not in ORIGINS and not u.get("excluded")]
 
 
 def run(args):
@@ -932,11 +1025,17 @@ def run(args):
             continue
         read.append((ds, routed))
         evaluate(report, ds, routed, chosen, decls, stale, tables)
+    if not args.offline:
+        # After the datasets: when the origin is slow, the network time of the run
+        # goes to the files that the rules read first.
+        verify_excluded(report, sources, cache, deadline)
     excluded_rows(report, sources, chosen)
     benign_view(report, read, chosen, decls, stale, tables)
     if not read and not report.errors:
         report.error("no dataset was read, so the run checked nothing (every dataset is "
                      "UNAVAILABLE)")
+    if args.base_report:
+        base_ratchet(report, args.base_report, chosen)
     if args.suggest:
         print(f"Draft declarations (--suggest): {len(report.drafts)}. Each why starts with "
               "TODO, so the gate refuses it until a human writes the reason and the verdict:")
@@ -946,16 +1045,20 @@ def run(args):
     meta["rules_without_dataset"] = report.without
     ds_unavailable = dataset_unavailable(report)
     origins = [u["dataset"] for u in report.unavailable if u["dataset"] in ORIGINS]
+    ex_unavailable = [u for u in report.unavailable if u.get("excluded")]
     if report.errors:
         code = 2
-    elif args.enforce and (ds_unavailable or origins):
+    elif args.enforce and (ds_unavailable or origins or ex_unavailable):
         code = 2
         if ds_unavailable:
             report.error(f"--enforce: {len(ds_unavailable)} dataset(s) UNAVAILABLE")
+        if ex_unavailable:
+            report.error(f"--enforce: {len(ex_unavailable)} excluded file(s) UNAVAILABLE: not "
+                         "compared with the origin")
         if origins:
             report.error(f"--enforce: {' and '.join(origins)} UNAVAILABLE: not compared with "
                          "the origin")
-    elif args.enforce and report.failing:
+    elif (args.enforce and report.failing) or report.no_longer_read:
         code = 1
     else:
         code = 0
@@ -1042,6 +1145,10 @@ def main(argv=None):
     ap.add_argument("--markdown", metavar="PATH", help="append a summary (e.g. "
                     "$GITHUB_STEP_SUMMARY): ids, sha256 values, counts and item names only")
     ap.add_argument("--json", metavar="PATH", help="write the report as JSON (no record value)")
+    ap.add_argument("--base-report", metavar="PATH",
+                    help="the JSON report (--json) of a run on the base branch: a "
+                         "same-technique pair that it read and that this run does not read "
+                         "fails the run (exit 1)")
     ap.add_argument("--suggest", action="store_true",
                     help="print a draft declaration for each MISS (why: TODO, refused until "
                          "a human writes it); writes no file")
