@@ -2352,17 +2352,29 @@ that is a whole token of the description, and whole words of the title of a rule
 the listed CVE, still passes. The owner's review of `SOURCES.json`
 (`.github/CODEOWNERS`) is the control for that.
 
+**A file that no yml names** (an entry with `unnamed` in `SOURCES.json`) makes no
+pair by technique. No yml says that the file shows the technique of its folder, so
+no rule must fire on it, also not a rule of that folder: only the benign view reads
+it, or a pair that a `fire` declaration makes. The report fails (exit 2) when the yml
+of such an entry names the file. [`external/README.md`](external/README.md#files-that-no-yml-names)
+gives the form of the entry and the pinned files.
+
 **Rows.** `DATASET` (a file that was read), `FIRE`, `MISS` (with the nearest record
 and the items of the rule that it fails), `RELATED`, `OTHER-PROCEDURE`, `NOT READ`
 (the dataset holds no record of the rule's log source), `QUIET`, `N/A`,
 `KNOWN-MISS <ID>`, `DECLARED QUIET, FIRED`, `STALE N/A`, `KNOWN-MISS FIRES`, `STALE`
 (a declaration that no longer applies), `EXCLUDED` (a dataset that `SOURCES.json`
-leaves out, with the reason), `BENIGN-VIEW` (a hit of the benign view, below) and
+leaves out, with the reason, for each rule of its technique and product; a file that
+no yml names gives one row, `EXCLUDED  the benign view on <id>`, and no row of a
+rule), `BENIGN-VIEW` (a hit of the benign view, below) and
 `UNAVAILABLE` (a dataset, or in an online run the LICENSE or the syscall table, that
 could not be read). A correlation rule gives its alerts
-and the distinct records that are their evidence. The last line is the `Summary`. No
-row holds a value of a record: rows name datasets, rules, lines and the items of a
-rule. `--explain` also prints, on the console only, the explanation of
+and the distinct records that are their evidence. The last line is the `Summary`. The
+gate puts no value of a record in a row: rows name datasets, rules, lines and the
+items of a rule. A row of a declaration or of an excluded file also gives its `why`,
+the text that a human wrote in `expectations.json` or `SOURCES.json` (it names event
+names, syscalls and permissions, and no identifier of an account, a tenant or a
+person). `--explain` also prints, on the console only, the explanation of
 `sigma_explain.py` under each `MISS` (with values, in `repr()`).
 
 **Declarations** (`external/expectations.json`, a human decision) change the
@@ -2386,7 +2398,8 @@ in the letter case of their ASCII letters (as SQLite reads a column name: `Ét` 
 are two keys), records of one log source
 with more than 1900 distinct keys (a table holds 2000 columns, less the row id and the
 fields that the rules add), a yml at the commit that does not agree with its entry
-(also its procedure label and CVEs), a cache entry that is not a regular file or
+(also its procedure label and CVEs; for an `unnamed` entry, a yml that names the
+file), a cache entry that is not a regular file or
 cannot be read, and a run that read no dataset. A run with an error ends its
 `Summary` line with `; N error(s)`, and its step summary gives the `ERROR` lines above
 the rows. `--enforce` (roadmap item R3b) also exits 1 on a `MISS` without a
@@ -2411,9 +2424,9 @@ record of `splunk/attack_data` is in this repository.
 15 s, and the network work of a run ends 600 s after it starts: a request after that
 is `UNAVAILABLE` and makes no connection, and a request that still runs then is given
 up. An origin that does not answer costs one step for each request. A report makes at
-most 2 + 27 such requests (the LICENSE, the syscall table and the yml of each of the 27
-datasets; a dataset whose yml is `UNAVAILABLE` is not downloaded), so 29 x 15 s =
-435 s. The deadline caps a slow origin at 600 s, which leaves 300 s of the 15 minutes
+most 2 + 32 such requests (the LICENSE, the syscall table and the yml of each of the 32
+datasets; a dataset whose yml is `UNAVAILABLE` is not downloaded), so 34 x 15 s =
+510 s. The deadline caps a slow origin at 600 s, which leaves 300 s of the 15 minutes
 of the job for its other steps (`test_external.py` checks both sums). The name lookup
 of a host has no step limit of its own; the deadline covers it too.
 
@@ -2435,15 +2448,18 @@ propose an `n/a` declaration. Never edit `detections/external/` to make a rule p
 **Benign view** (roadmap item R3c). After the pairs, the gate scores each rule, as a
 shadow benign slice, on each dataset that it read and whose records go to the log
 source of the rule, when the rule and the dataset have no technique in common (no
-pair above) and no sound `fire` declaration makes them a pair. Each hit pair gives
-one row:
+pair above), or no yml names the file of the dataset, and no sound `fire` declaration
+makes them a pair. Each hit pair gives one row. A dataset of another technique gives
+`[another technique: <its techniques>; ...]`; a file that no yml names gives its
+folder:
 
 ```text
-BENIGN-VIEW T1528/entra_illicit_oauth_consent_grant.yml on T1098.003/azure_ad_spn_privesc/azure_ad_spn_privesc  1 of 1 record(s) (1 distinct event(s)); evidence line 1  [another technique: T1098.003; triage, not a budget]
+BENIGN-VIEW T1537/aws_resource_policy_made_public.yml on T1485/decommissioned_buckets/cloudtrail  2 of 8 record(s) (1 distinct event(s)); evidence line 3, line 4  [no yml names the file; its folder: T1485; triage, not a budget]
 ```
 
 A pair with no hit gives no row. The line `Benign view: P pair(s) of R rule(s) on D
-dataset(s) of another technique: H hit pair(s), E distinct event(s)` comes before the
+dataset(s) of another technique or that no yml names: H hit pair(s), E distinct
+event(s)` comes before the
 `Summary` line, and the JSON report (`--json`) holds the list `benign_view` (one entry
 for each hit pair: lines and counts, no value of a record) and its counts
 `benign_view_counts`. The datasets are unique by sha256: `SOURCES.json` refuses two
@@ -2457,9 +2473,11 @@ A row of the view is an item for a human to triage: a false positive class of th
 rule, or attack data of another technique that the rule fires on with reason. It
 never fails a run, also with `--enforce`, and it is never a budget: the gate does not
 read or write `benign/scores.json`, `benign/budgets.json` or any other file of
-`benign/` (`test_external.py` proves both). The view scores only the pinned datasets.
-The files that no yml names need pins first, which is a decision of the owner
-([`external/README.md`](external/README.md#files-that-no-yml-names)).
+`benign/` (`test_external.py` proves both). The view scores only the pinned datasets:
+those that a yml names, and the five CloudTrail files that no yml names
+([`external/README.md`](external/README.md#files-that-no-yml-names)). The run of
+2026-11-29 gives two rows, both on `T1485/decommissioned_buckets/cloudtrail`; the
+same section says why each is a true positive of its rule.
 
 ## Status
 

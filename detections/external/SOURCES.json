@@ -313,6 +313,48 @@
       "yml_sha256": "900765a1b3c76a4b6764454c2da5ce7da71f32886b64422e72177f1ffbff62eb"
     },
     {
+      "id": "T1185/aws_concurrent_sessions_from_different_ips/cloudtrail",
+      "path": "datasets/attack_techniques/T1185/aws_concurrent_sessions_from_different_ips/cloudtrail.json",
+      "sha256": "cf948583b0a978481ca3033c2d095ff4793b16c697a6de100dec18271067fad3",
+      "size": 2068,
+      "format": "cloudtrail-json",
+      "records": 2,
+      "techniques": [
+        "T1185"
+      ],
+      "yml": "datasets/attack_techniques/T1185/aws_concurrent_sessions_from_different_ips/aws_concurrent_sessions_from_different_ips.yml",
+      "yml_sha256": "fa0ce12500cf0289dd2972aa8d92dc81164204dd2c4163f7399e9f027c1f1ad5",
+      "unnamed": "Native CloudTrail records: two DescribeEventAggregates events (AWS Health, read-only) of the root user from two source addresses. The yml of the directory names only asl_ocsf_cloudtrail.json, the same capture as OCSF records of Amazon Security Lake."
+    },
+    {
+      "id": "T1485/decommissioned_buckets/cloudtrail",
+      "path": "datasets/attack_techniques/T1485/decommissioned_buckets/cloudtrail.json",
+      "sha256": "ef07feb9a4350482e319a4bda9724fd36c452b0e7a19ef8c8dc7dfbf7e5fc38f",
+      "size": 13365,
+      "format": "cloudtrail-json",
+      "records": 8,
+      "techniques": [
+        "T1485"
+      ],
+      "yml": "datasets/attack_techniques/T1485/decommissioned_buckets/decommissioned_buckets.yml",
+      "yml_sha256": "2d789af0787d52def61dc1397a02d7f82169c5a9e3a6fd1fff591e7848a7473b",
+      "unnamed": "Native CloudTrail records of the bucket capture that the yml describes: CreateBucket, PutBucketPublicAccessBlock, PutBucketPolicy and DeleteBucket of one test bucket, each event two times. The yml of the directory names only web_cloudfront_access.log."
+    },
+    {
+      "id": "T1490/aws_bucket_version/cloudtrail",
+      "path": "datasets/attack_techniques/T1490/aws_bucket_version/cloudtrail.json",
+      "sha256": "1abe5a2bb8f10e54253ada63d4a6ecee62faf4969bb6df93181e5f1fa19ff8b6",
+      "size": 4394,
+      "format": "cloudtrail-json",
+      "records": 2,
+      "techniques": [
+        "T1490"
+      ],
+      "yml": "datasets/attack_techniques/T1490/aws_bucket_version/aws_bucket_version.yml",
+      "yml_sha256": "0cd364667524a7de3d2daa484e5f6f2840b9824a209e739547114f81cfc5fec4",
+      "unnamed": "Native CloudTrail records: one PutBucketVersioning event (Status Suspended), two times. The yml of the directory names only asl_ocsf_cloudtrail.json, the same capture as OCSF records of Amazon Security Lake."
+    },
+    {
       "id": "T1528/azure_ad_user_consent_blocked/azure_ad_user_consent_blocked",
       "path": "datasets/attack_techniques/T1528/azure_ad_user_consent_blocked/azure_ad_user_consent_blocked.log",
       "sha256": "2ccc4ae07dd2f0f62da235dbc3edf6097ec2bdebd685049544c5cf4d7ea2ace6",
@@ -411,6 +453,20 @@
       "yml_sha256": "3da06faefd8abea9733208f9660ca09aee4ffaa0997bb6579e89587e12ce535a"
     },
     {
+      "id": "T1556.006/aws_new_mfa_method_registered_for_user/cloudtrail",
+      "path": "datasets/attack_techniques/T1556.006/aws_new_mfa_method_registered_for_user/cloudtrail.json",
+      "sha256": "3947a363443b869c10b890febe58c27a75bd1208b729a35b02e05eb328d97617",
+      "size": 2025,
+      "format": "cloudtrail-json",
+      "records": 2,
+      "techniques": [
+        "T1556.006"
+      ],
+      "yml": "datasets/attack_techniques/T1556.006/aws_new_mfa_method_registered_for_user/aws_new_mfa_method_registered_for_user.yml",
+      "yml_sha256": "c5b7a8790f0d3c97ff4def06a066b03bff6eb08994d035c16d32ac872a6da5ff",
+      "unnamed": "Native CloudTrail records: two CreateVirtualMFADevice events of the root user. The yml of the directory names only asl_ocsf_cloudtrail.json, the same capture as OCSF records of Amazon Security Lake."
+    },
+    {
       "id": "T1556.006/azure_ad_temporary_access_pass/azure-audit",
       "path": "datasets/attack_techniques/T1556.006/azure_ad_temporary_access_pass/azure-audit.log",
       "sha256": "95c51d3d30174a423c2e9522af278d565cbf882f1dc0b0cbf7e5e7a5aec4593d",
@@ -424,9 +480,51 @@
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1556.006/azure_ad_temporary_access_pass/azure_ad_temporary_access_pass.yml",
       "yml_sha256": "d82850cff6634392d734e7e63b8d47dc67b9df36f9e5c3e66068aa2a3f9f7ad7"
+    },
+    {
+      "id": "T1621/aws_mfa_disabled/cloudtrail",
+      "path": "datasets/attack_techniques/T1621/aws_mfa_disabled/cloudtrail.json",
+      "sha256": "e2c27d7f359285c133610b966062534315ca9dddd9aa383172ace47a5da3f34a",
+      "size": 1905,
+      "format": "cloudtrail-json",
+      "records": 2,
+      "techniques": [
+        "T1621"
+      ],
+      "yml": "datasets/attack_techniques/T1621/aws_mfa_disabled/aws_mfa_disabled.yml",
+      "yml_sha256": "17fcc139d18105e907b447cb77281a31e41570ef5ebbeb00587b45a87b3bc1e1",
+      "unnamed": "Native CloudTrail records: one DeactivateMFADevice and one DeleteVirtualMFADevice event of the root user. The yml of the directory names only asl_ocsf_cloudtrail.json, the same capture as OCSF records of Amazon Security Lake."
     }
   ],
   "excluded": [
+    {
+      "id": "T1053.003/linux_auditd_cron_file_audited/linux_path_cron",
+      "path": "datasets/attack_techniques/T1053.003/linux_auditd_cron_file_audited/linux_path_cron.log",
+      "sha256": "eca54b2aecb6a55dd1b57437c99fe106d631e2fa7515a005893bdb2d66f96f63",
+      "size": 10247,
+      "techniques": [
+        "T1053.003"
+      ],
+      "product": "linux",
+      "why": "auditd PATH records (45) in the form that `ausearch -i` prints (a date and a time in the place of the epoch time, `) : ` after the serial, names for the mode and the owner): the cron directories of /etc and paths under /var/spool/cron. Not raw auditd lines, and no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1053.003/linux_auditd_cron_file_audited/linux_auditd_cron_file_audited.yml",
+      "yml_sha256": "6377c1c722ac3cea66e41b3dee17f6dd8681fcbc3162511c9cae656ae7272c64",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_auditd_cron_file_audited2.log."
+    },
+    {
+      "id": "T1053.006/linux_services_restart/linux_services_restart",
+      "path": "datasets/attack_techniques/T1053.006/linux_services_restart/linux_services_restart.log",
+      "sha256": "c7197302320faf7e2574f6683327793c13c652be665ba4487f88a6521a230b54",
+      "size": 3991,
+      "techniques": [
+        "T1053.006"
+      ],
+      "product": "linux",
+      "why": "Raw auditd lines, PROCTITLE records only (32, command lines in hex): no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1053.006/linux_services_restart/linux_services_restart.yml",
+      "yml_sha256": "00229918fb90a9f340703b19312707f27487a5266f326b963b5b6e300bd7d3af",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only auditd_proctitle_service_restart.log."
+    },
     {
       "id": "T1078.004/azure_automation_runbook/azure-activity",
       "path": "datasets/attack_techniques/T1078.004/azure_automation_runbook/azure-activity.log",
@@ -571,6 +669,20 @@
       "why": "Office 365 Management Activity records (1 of the AzureActiveDirectory workload: Operation, RecordType, ModifiedProperties), the schema of the Office 365 Management API, not the Azure Monitor records (category, operationName, properties.*) that the Entra rules read. No adapter: a record that an agent converts is not a record that the agent did not write."
     },
     {
+      "id": "T1098.004/linux_auditd_nopasswd/linux_path_ssh_config",
+      "path": "datasets/attack_techniques/T1098.004/linux_auditd_nopasswd/linux_path_ssh_config.log",
+      "sha256": "8bba8bf433dc7a54aa26411092ecc6946e635fd282bffa63f36c2076246bba9c",
+      "size": 227,
+      "techniques": [
+        "T1098.004"
+      ],
+      "product": "linux",
+      "why": "auditd PATH records (1) in the form that `ausearch -i` prints (a date and a time in the place of the epoch time, `) : ` after the serial, names for the mode and the owner): /etc/ssh/ssh_config. Not raw auditd lines, and no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1098.004/linux_auditd_nopasswd/linux_auditd_nopasswd.yml",
+      "yml_sha256": "6f5f136973358ec6b63ab3a1e9af3d7c0746b2dcb4d278f14bb29c6681d36aa0",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_auditd_ssh_config.log."
+    },
+    {
       "id": "T1528/o365_user_consent_blocked/o365_user_consent_blocked",
       "path": "datasets/attack_techniques/T1528/o365_user_consent_blocked/o365_user_consent_blocked.log",
       "sha256": "514b26b4d42f751aad42275bc8508dd53566c7db2820dfaa126743b24bf43554",
@@ -635,6 +747,76 @@
       ],
       "product": "aws",
       "why": "OCSF 1.1.0 API Activity records of Amazon Security Lake (2, class_uid 6003: api.operation, actor, src_endpoint), not CloudTrail records. No adapter: a record that an agent converts is not a record that the agent did not write."
+    },
+    {
+      "id": "T1546.004/linux_auditd_unix_shell_mod_config/linux_path_profile_d",
+      "path": "datasets/attack_techniques/T1546.004/linux_auditd_unix_shell_mod_config/linux_path_profile_d.log",
+      "sha256": "c232815151609ba6854ae5e90b08ee8bfb83cf2c75ea783ac28986f92b9d1cba",
+      "size": 655,
+      "techniques": [
+        "T1546.004"
+      ],
+      "product": "linux",
+      "why": "auditd PATH records (3) in the form that `ausearch -i` prints (a date and a time in the place of the epoch time, `) : ` after the serial, names for the mode and the owner): the directory /etc/profile.d. Not raw auditd lines, and no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1546.004/linux_auditd_unix_shell_mod_config/linux_auditd_unix_shell_mod_config.yml",
+      "yml_sha256": "4960caa09461a7f78c3a77021ff5e763411f009b9381943c6eec09b206fb289d",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_auditd_unix_shell_mod_config.log."
+    },
+    {
+      "id": "T1548.003/linux_auditd_sudoers_access/linux_path_sudoers",
+      "path": "datasets/attack_techniques/T1548.003/linux_auditd_sudoers_access/linux_path_sudoers.log",
+      "sha256": "66ddf50daa9a4e2fab2548e98f7a82cc9bd3c78d04789f7e5afa1ba54cd66de8",
+      "size": 660,
+      "techniques": [
+        "T1548.003"
+      ],
+      "product": "linux",
+      "why": "auditd PATH records (3) in the form that `ausearch -i` prints (a date and a time in the place of the epoch time, `) : ` after the serial, names for the mode and the owner): the directory /etc/sudoers.d. Not raw auditd lines, and no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1548.003/linux_auditd_sudoers_access/linux_auditd_sudoers_access.yml",
+      "yml_sha256": "4179c01149ae92c98fd986f9287124647c8837345ece1f575a36a5930bf3416c",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_auditd_sudoers_access.log."
+    },
+    {
+      "id": "T1548.003/linux_audited_doas_conf/linux_audited_doas_conf",
+      "path": "datasets/attack_techniques/T1548.003/linux_audited_doas_conf/linux_audited_doas_conf.log",
+      "sha256": "99a60c16d268a57a2489ec6bba718aaf95694b29cb01beddd3e2ca71277571b9",
+      "size": 1563,
+      "techniques": [
+        "T1548.003"
+      ],
+      "product": "linux",
+      "why": "Raw auditd lines, PATH records only (7, of /etc/doas.conf and /etc/doas.conf~): no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1548.003/linux_audited_doas_conf/linux_audited_doas_conf_old.yml",
+      "yml_sha256": "a6aa4168e44f1e1f8c01024efed7eee55249f16ab7902249e523531469f2f0f8",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_path_doas_config.log (a yml of the old schema)."
+    },
+    {
+      "id": "T1569.002/linux_service_start/linux_service_start",
+      "path": "datasets/attack_techniques/T1569.002/linux_service_start/linux_service_start.log",
+      "sha256": "5c9707fa41038c245ad99e63f99e4b7a37dc07dbd2cd0850186b2e0b06d77533",
+      "size": 4630,
+      "techniques": [
+        "T1569.002"
+      ],
+      "product": "linux",
+      "why": "Raw auditd lines, PROCTITLE records only (38, command lines in hex): no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1569.002/linux_service_start/linux_service_start.yml",
+      "yml_sha256": "30b764566d50fbb0522089dd3e6a7dac9f10fd20fcaf353725d4fc0678018df8",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only auditd_proctitle_service_start.log."
+    },
+    {
+      "id": "T1574.006/linux_auditd_preload_file/linux_path_preload",
+      "path": "datasets/attack_techniques/T1574.006/linux_auditd_preload_file/linux_path_preload.log",
+      "sha256": "81fb829014c6a0a08024a304c9f25ae5380054b5060e3768ffeb31b664566d08",
+      "size": 227,
+      "techniques": [
+        "T1574.006"
+      ],
+      "product": "linux",
+      "why": "auditd PATH records (1) in the form that `ausearch -i` prints (a date and a time in the place of the epoch time, `) : ` after the serial, names for the mode and the owner): /etc/ld.so.preload. Not raw auditd lines, and no SYSCALL record. The auditd rules read raw SYSCALL records, and the loader reads no other form. No adapter: a record that an agent converts is not a record that the agent did not write.",
+      "yml": "datasets/attack_techniques/T1574.006/linux_auditd_preload_file/linux_auditd_preload_file.yml",
+      "yml_sha256": "14cfa6ed7c7ffad3273f8e0833dfbe4c910e9667ae7927c440fa4819b5344d9f",
+      "unnamed": "An auditd file of the capture of its directory. The yml of the directory names only linux_auditd_preload_file.log."
     }
   ]
 }

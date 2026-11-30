@@ -1,1 +1,253 @@
-{"schema": 1, "declarations": []}
+{
+  "schema": 1,
+  "declarations": [
+    {
+      "rule": "T1068/dirtyfrag_rxrpc_socket.yml",
+      "dataset": "T1068/linux_dirtyfrag/audit",
+      "expect": "n/a",
+      "why": "not in the capture: the 13 SYSCALL records are 12 execve and 1 unshare: the audit rules of the capture record no socket() call, and the rule reads socket(AF_RXRPC).",
+      "rule_digest": "10296a3cc9d3bdb459fb22cb9311db63bedb1776515e5142bc5330e7029b59a0",
+      "sha256": "4728d30b433949067f42dccb5b1863bffdb8acd9bcc0254be76f35b79966a341"
+    },
+    {
+      "rule": "T1068/dirtyfrag_rxrpc_socket.yml",
+      "dataset": "T1068/linux_dirtyfrag/dirty_frag_events_trimmed",
+      "expect": "n/a",
+      "why": "not in the capture: the 297 SYSCALL records are splice (192), vmsplice (96), sendto of auditctl (6) and execve of su (3): the audit rules of the capture record no socket() call, and the rule reads socket(AF_RXRPC).",
+      "rule_digest": "10296a3cc9d3bdb459fb22cb9311db63bedb1776515e5142bc5330e7029b59a0",
+      "sha256": "c129c3c53d765e485cb2779ca607ccdbd924555a1ebae1711d55ec6205de25b0"
+    },
+    {
+      "rule": "T1068/dirtyfrag_xfrm_unshare_netlink.yml",
+      "dataset": "T1068/linux_dirtyfrag/audit",
+      "expect": "n/a",
+      "why": "not in the capture: the 13 SYSCALL records are 12 execve and 1 unshare: the audit rules of the capture record no socket() call. The unshare base of the correlation matches line 13; its base socket(AF_NETLINK, NETLINK_XFRM) has no record to read.",
+      "rule_digest": "901df5d96a057d812b1a92b5d550fecde277b2baae67f250679d123b26196eed",
+      "sha256": "4728d30b433949067f42dccb5b1863bffdb8acd9bcc0254be76f35b79966a341"
+    },
+    {
+      "rule": "T1068/dirtyfrag_xfrm_unshare_netlink.yml",
+      "dataset": "T1068/linux_dirtyfrag/dirty_frag_events_trimmed",
+      "expect": "n/a",
+      "why": "not in the capture: the 297 SYSCALL records are splice (192), vmsplice (96), sendto of auditctl (6) and execve of su (3): the audit rules of the capture record no socket() call and no unshare() call, and the correlation reads both.",
+      "rule_digest": "901df5d96a057d812b1a92b5d550fecde277b2baae67f250679d123b26196eed",
+      "sha256": "c129c3c53d765e485cb2779ca607ccdbd924555a1ebae1711d55ec6205de25b0"
+    },
+    {
+      "rule": "T1078.004/aws_cognito_identity_pool_unauth_enabled.yml",
+      "dataset": "T1078.004/aws_login_sfa/cloudtrail",
+      "expect": "n/a",
+      "why": "another procedure: the dataset is one ConsoleLogin event of the root user without MFA, two times. The rule reads CreateIdentityPool or UpdateIdentityPool of cognito-identity.amazonaws.com with allowUnauthenticatedIdentities true.",
+      "rule_digest": "9a398cb6b22abdc899a3fb889555e7188245812c12545967d6f3b25ccdc0b2d0",
+      "sha256": "395d8a667d12577fe83116c5fd0d850ea1b27dd21b1e303d08529869a5872b9a"
+    },
+    {
+      "rule": "T1078.004/aws_cognito_unauthenticated_identity_use.yml",
+      "dataset": "T1078.004/aws_login_sfa/cloudtrail",
+      "expect": "n/a",
+      "why": "another procedure: the dataset is one ConsoleLogin event of the root user without MFA, two times. The rule reads the session of an unauthenticated role of a Cognito identity pool (AssumeRoleWithWebIdentity, or an AssumedRole identity whose provider is cognito-identity.amazonaws.com).",
+      "rule_digest": "665831c4b77beacc294c500847e49abd330e02ae27a9625a7766ae71e291042c",
+      "sha256": "395d8a667d12577fe83116c5fd0d850ea1b27dd21b1e303d08529869a5872b9a"
+    },
+    {
+      "rule": "T1078.004/aws_leaked_access_key_recon.yml",
+      "dataset": "T1078.004/aws_login_sfa/cloudtrail",
+      "expect": "n/a",
+      "why": "another procedure: the dataset is one ConsoleLogin event of the root user without MFA, two times. The rule reads a discovery call (GetCallerIdentity, ListUsers and others) of an IAM user with a long-term access key.",
+      "rule_digest": "72df3a8383e060b0027c261b5771fbebc02aa46f7cf94d75c0577f4979a5a6ec",
+      "sha256": "395d8a667d12577fe83116c5fd0d850ea1b27dd21b1e303d08529869a5872b9a"
+    },
+    {
+      "rule": "T1078.004/entra_service_principal_federated_credential_signin.yml",
+      "dataset": "T1078.004/azuread/azure-audit",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are interactive sign-ins of a user (category SignInLogs) to the Azure portal. The rule reads a ServicePrincipalSignInLogs record with a federatedCredentialId.",
+      "rule_digest": "cb0a02facb4ebc38d4d19dba9efec41ab0d2b45c5b9b1bb933ec6e21332927e2",
+      "sha256": "ff4d058c040d14bf97f22959a5b8d1f1ca330fc797a6afd6c3c2776166f302bd"
+    },
+    {
+      "rule": "T1078.004/entra_service_principal_federated_credential_signin.yml",
+      "dataset": "T1078.004/azuread_pws/azure-audit",
+      "expect": "n/a",
+      "why": "another procedure: the 5 records are interactive sign-ins of a user (category SignInLogs) with Microsoft Azure PowerShell. The rule reads a ServicePrincipalSignInLogs record with a federatedCredentialId.",
+      "rule_digest": "cb0a02facb4ebc38d4d19dba9efec41ab0d2b45c5b9b1bb933ec6e21332927e2",
+      "sha256": "43598377a83fb710074244d14b1d8af9d11eee55484b23822a86046025ef7efd"
+    },
+    {
+      "rule": "T1528/entra_device_code_authentication.yml",
+      "dataset": "T1528/azure_ad_user_consent_blocked/azure_ad_user_consent_blocked",
+      "expect": "n/a",
+      "why": "another procedure: the 5 sign-in records are interactive sign-ins of a user to the application that asks for consent (TRR9017.AZR.A). No record has the authenticationProtocol deviceCode, which the rule reads (TRR9017.AZR.D).",
+      "rule_digest": "073874f26000c2145121f0c1e189f2c9b6a3bb19ad398b5396b2d60fe8f4b1fb",
+      "sha256": "2ccc4ae07dd2f0f62da235dbc3edf6097ec2bdebd685049544c5cf4d7ea2ace6"
+    },
+    {
+      "rule": "T1528/entra_device_code_authentication.yml",
+      "dataset": "T1528/azure_ad_user_consent_declined/azure_ad_user_consent_declined",
+      "expect": "n/a",
+      "why": "another procedure: the 11 sign-in records are interactive and non-interactive sign-ins of a user in a consent flow that the user declined (TRR9017.AZR.A). No record has the authenticationProtocol deviceCode, which the rule reads (TRR9017.AZR.D).",
+      "rule_digest": "073874f26000c2145121f0c1e189f2c9b6a3bb19ad398b5396b2d60fe8f4b1fb",
+      "sha256": "f6f733aae61194210162e663c7c833b2e9dbc6efff48ab1680c1a9cb5e1c31ca"
+    },
+    {
+      "rule": "T1528/entra_device_code_authentication.yml",
+      "dataset": "T1528/azure_ad_user_consent_granted/azure_ad_user_consent_granted",
+      "expect": "n/a",
+      "why": "another procedure: the 5 sign-in records are interactive sign-ins of a user to the application that gets consent (TRR9017.AZR.A). No record has the authenticationProtocol deviceCode, which the rule reads (TRR9017.AZR.D).",
+      "rule_digest": "073874f26000c2145121f0c1e189f2c9b6a3bb19ad398b5396b2d60fe8f4b1fb",
+      "sha256": "c246dccc71905891c49b06b0679c55fdcb25247eed513d6de5f45537e363aebb"
+    },
+    {
+      "rule": "T1528/entra_illicit_oauth_consent_grant.yml",
+      "dataset": "T1098.003/azure_ad_admin_consent/azure_ad_admin_consent",
+      "expect": "fire",
+      "why": "same procedure: line 3 is a successful `Add app role assignment to service principal` that gives the application permission Mail.Read of Microsoft Graph to a service principal: the app-role grant of TRR9017.AZR.C. The yml of the dataset names T1098.003, which is no tag of the rule.",
+      "rule_digest": "0e21611a17fcdfe2cdb80744343b55ef95496b6f337558964f97083dbcd1b37b",
+      "sha256": "c111f6a37f01782328cb71bc944394c161733978b9eff68a99b72cdf63cad324"
+    },
+    {
+      "rule": "T1528/entra_illicit_oauth_consent_grant.yml",
+      "dataset": "T1098.003/azure_ad_bypass_admin_consent/azure_ad_bypass_admin_consent",
+      "expect": "fire",
+      "why": "same procedure: line 1 is a successful `Add app role assignment to service principal` that gives the application permission full_access_as_app of Office 365 Exchange Online to a service principal: the app-role grant of TRR9017.AZR.C. The yml of the dataset names T1098.003, which is no tag of the rule.",
+      "rule_digest": "0e21611a17fcdfe2cdb80744343b55ef95496b6f337558964f97083dbcd1b37b",
+      "sha256": "54aef4bfbfc7cd837952edd2cae4addb6e5f790522f397e033a5801dbe2d58b1"
+    },
+    {
+      "rule": "T1528/entra_illicit_oauth_consent_grant.yml",
+      "dataset": "T1098.003/azure_ad_spn_privesc/azure_ad_spn_privesc",
+      "expect": "fire",
+      "why": "same procedure: line 1 is a successful `Add app role assignment to service principal` that gives the application permission RoleManagement.ReadWrite.Directory of Microsoft Graph to a service principal: the app-role grant of TRR9017.AZR.C. The yml of the dataset names T1098.003, which is no tag of the rule.",
+      "rule_digest": "0e21611a17fcdfe2cdb80744343b55ef95496b6f337558964f97083dbcd1b37b",
+      "sha256": "1f7f30795dfc68a8bf307a438d12f58f01f2e640847916d9f7cbcf22e7bf0cfe"
+    },
+    {
+      "rule": "T1528/entra_illicit_oauth_consent_grant.yml",
+      "dataset": "T1528/azure_ad_user_consent_blocked/azure_ad_user_consent_blocked",
+      "expect": "quiet",
+      "why": "quiet: line 6 is a `Consent to application` to the Mail.* scopes of the rule (TRR9017.AZR.A) with the result failure: the risk-based consent policy blocked it (UserConsentBlockedForRiskyAppsException), so no grant was made. The rule reads only a consent with the result success.",
+      "rule_digest": "0e21611a17fcdfe2cdb80744343b55ef95496b6f337558964f97083dbcd1b37b",
+      "sha256": "2ccc4ae07dd2f0f62da235dbc3edf6097ec2bdebd685049544c5cf4d7ea2ace6"
+    },
+    {
+      "rule": "T1537/aws_efs_file_system_policy_made_public.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads PutFileSystemPolicy of elasticfilesystem.amazonaws.com.",
+      "rule_digest": "5f56e6683ab05859133bc66dd2e9da854fb6c89142b451b9743f8c8a46aaf651",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_efs_file_system_policy_made_public.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads PutFileSystemPolicy of elasticfilesystem.amazonaws.com.",
+      "rule_digest": "5f56e6683ab05859133bc66dd2e9da854fb6c89142b451b9743f8c8a46aaf651",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_eventbridge_bus_made_public.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads PutPermission of events.amazonaws.com.",
+      "rule_digest": "cc59ca8f9e70625678f3c5789ec67812e059f1db01590fc8bc643ec44c039359",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_eventbridge_bus_made_public.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads PutPermission of events.amazonaws.com.",
+      "rule_digest": "cc59ca8f9e70625678f3c5789ec67812e059f1db01590fc8bc643ec44c039359",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_glue_resource_policy_made_public.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads PutResourcePolicy of glue.amazonaws.com.",
+      "rule_digest": "bfae1502e57780a228115358f98931fe433d487517d22264581f84c9012a394a",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_glue_resource_policy_made_public.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads PutResourcePolicy of glue.amazonaws.com.",
+      "rule_digest": "bfae1502e57780a228115358f98931fe433d487517d22264581f84c9012a394a",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_resource_policy_made_public.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads the write of a resource-based policy (PutBucketPolicy, SetRepositoryPolicy, PutKeyPolicy, PutResourcePolicy, SetTopicAttributes, SetQueueAttributes, AddPermission*).",
+      "rule_digest": "43e98f7ae0cedd3ccb67027d9b0552d306d668b2876609d19a2cd60661ad8b47",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_resource_policy_made_public.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads the write of a resource-based policy (PutBucketPolicy, SetRepositoryPolicy, PutKeyPolicy, PutResourcePolicy, SetTopicAttributes, SetQueueAttributes, AddPermission*).",
+      "rule_digest": "43e98f7ae0cedd3ccb67027d9b0552d306d668b2876609d19a2cd60661ad8b47",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_s3_block_public_access_disabled.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads a Put or a Delete of the S3 public access block (PutBucketPublicAccessBlock, DeletePublicAccessBlock and their account forms).",
+      "rule_digest": "4b801322d07901d4ad92866bb42b8d766702519ff121bb232f5438be3053a143",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_s3_block_public_access_disabled.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads a Put or a Delete of the S3 public access block (PutBucketPublicAccessBlock, DeletePublicAccessBlock and their account forms).",
+      "rule_digest": "4b801322d07901d4ad92866bb42b8d766702519ff121bb232f5438be3053a143",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_s3_bucket_acl_made_public.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads PutBucketAcl of s3.amazonaws.com.",
+      "rule_digest": "c1c6ebe46c9134cf4fe85ccbd0914064616b402ee8e359b6515c7eff26aaaaaa",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_s3_bucket_acl_made_public.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads PutBucketAcl of s3.amazonaws.com.",
+      "rule_digest": "c1c6ebe46c9134cf4fe85ccbd0914064616b402ee8e359b6515c7eff26aaaaaa",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1537/aws_ssm_document_shared_publicly.yml",
+      "dataset": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 2 records are ModifyImageAttribute events of ec2.amazonaws.com (the launch permission of an AMI). The rule reads ModifyDocumentPermission of ssm.amazonaws.com.",
+      "rule_digest": "da0fbb168e8238024d5e84858ca2eea66263011452ab77082d5937dd9860a5bf",
+      "sha256": "f2402c34740a6c324cf61a7523bc8f19abb5a60e3a3426f8b17df620593866cf"
+    },
+    {
+      "rule": "T1537/aws_ssm_document_shared_publicly.yml",
+      "dataset": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
+      "expect": "n/a",
+      "why": "another procedure: the 9 records are ModifySnapshotAttribute (8) and CreateSnapshot (1) events of ec2.amazonaws.com (the volume permission of an EBS snapshot). The rule reads ModifyDocumentPermission of ssm.amazonaws.com.",
+      "rule_digest": "da0fbb168e8238024d5e84858ca2eea66263011452ab77082d5937dd9860a5bf",
+      "sha256": "ac343623bd299b4cbd29b1d718e91b51f00da71fee4fe3de26dca83205676cca"
+    },
+    {
+      "rule": "T1552.007/k8s_secret_token_request.yml",
+      "dataset": "T1552.007/kube_audit_get_secret/kube_audit_get_secret",
+      "expect": "n/a",
+      "why": "another procedure: the 1 record is a get of a Secret (objectRef.resource secrets). The rule reads a create of the subresource serviceaccounts/token (a TokenRequest).",
+      "rule_digest": "9d42e65762b82781163a3f7d7c97d3413c450fa861ffa068b01a716898e54dcb",
+      "sha256": "a4ce2301ef2e3baf72b7f70c439b3f8de4770721f09b9d1e81370146b6cb030b"
+    }
+  ]
+}
