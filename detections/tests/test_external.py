@@ -144,7 +144,12 @@ def body_of(tree, key, name=None):
     return raw_audit(tree, events) if SET[key][1] == "auditd-raw" else jsonl(events)
 
 
-def plant_set(tree, bodies, records=None, edit=None, describe=None):
+# The pin of the attack records of a constructed dataset: each record (R3b).
+ATTACK_ALL = {"records": "all", "why": "constructed by detections/tests: each record of the "
+                                       "file is the case that its yml describes"}
+
+
+def plant_set(tree, bodies, records=None, edit=None, describe=None, attack=None):
     """Replace the datasets of SOURCES.json in the copy with the constructed ones.
 
     bodies    {key of SET: bytes of the file}. Each file and its constructed yml go
@@ -153,6 +158,8 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
     edit      edit(entries) changes the entries before they are written.
     describe  {key: the description of its yml} (default: the case, and for the
               CopyFail set the procedure label, which the yml must name).
+    attack    {key: the `attack` pin of its entry, or None for no pin} (default:
+              ATTACK_ALL, each record).
     The declarations of the copy are removed: declare() adds those of a test.
     Returns {key: entry}."""
     cache = os.path.join(tree.home, CACHE)
@@ -175,6 +182,9 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
                         "yml": os.path.dirname(path) + "/planted.yml", "yml_sha256": sha(yml)}
         if key == "copyfail":
             entries[key]["procedure"] = COPYFAIL_CVE
+        pin = (attack or {}).get(key, ATTACK_ALL)
+        if pin is not None:
+            entries[key]["attack"] = dict(pin)
     if edit:
         edit(entries)
     tree.edit_json(SOURCES, lambda doc: doc.update(datasets=list(entries.values()),
@@ -187,7 +197,7 @@ def plant_set(tree, bodies, records=None, edit=None, describe=None):
     return entries
 
 
-def plant_unnamed(tree, body, names=UNNAMED_OTHER, excluded=True):
+def plant_unnamed(tree, body, names=UNNAMED_OTHER, excluded=True, attack=None):
     """Add to SOURCES.json of the copy (after plant_set()) a dataset entry for a file
     that no yml names, with the bytes `body`, and its yml, which names the path
     `names` (default: another file of the directory); with `excluded`, the entry
@@ -203,6 +213,8 @@ def plant_unnamed(tree, body, names=UNNAMED_OTHER, excluded=True):
              "records": len([line for line in body.split(b"\n") if line.strip()]),
              "techniques": ["T1537"], "yml": UNNAMED_YML, "yml_sha256": sha(yml),
              "unnamed": "constructed by detections/tests: the yml names another file"}
+    if attack is not None:
+        entry["attack"] = dict(attack)
 
     def add(doc):
         doc["datasets"].append(entry)
@@ -294,7 +306,8 @@ class ExternalLint(gatelib.StartedTogether):
 
     GATE = GATE
     PARTS = gatelib.DETECTIONS
-    RUNS = ("dotdot_path", "short_commit", "duplicate_id", "duplicate_bytes", "bad_sha",
+    RUNS = ("attack_shape", "attack_todo", "attack_order", "attack_zero",
+            "dotdot_path", "short_commit", "duplicate_id", "duplicate_bytes", "bad_sha",
             "over_cap", "licence", "licence_copy", "no_dataset", "unknown_rule",
             "unknown_dataset", "stale_digest", "stale_digest_enforce", "sha_mismatch",
             "unknown_word", "todo_why", "bad_prefix", "untracked_defect", "redundant_fire",
@@ -328,6 +341,31 @@ class ExternalLint(gatelib.StartedTogether):
     @classmethod
     def edit_first(cls, tree, change):
         tree.edit_json(SOURCES, lambda doc: change(doc["datasets"][0]))
+
+    # The pin of the attack records of a dataset (R3b), malformed in four ways.
+    @classmethod
+    def begin_attack_shape(cls, tree):
+        cls.edit_first(tree, lambda d: d.update(attack=[1]))
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_attack_todo(cls, tree):
+        cls.edit_first(tree, lambda d: d.update(attack={"records": [1], "why": "TODO: say why"}))
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_attack_order(cls, tree):
+        cls.edit_first(tree, lambda d: d.update(attack={"records": [2, 1], "why": "planted"}))
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_attack_zero(cls, tree):
+        # No record, a number that is not positive, and true (an int in Python).
+        def change(doc):
+            for entry, records in zip(doc["datasets"], ([], [0], [True])):
+                entry["attack"] = {"records": records, "why": "planted"}
+        tree.edit_json(SOURCES, change)
+        return cls.start_gate(tree)
 
     @classmethod
     def begin_dotdot_path(cls, tree):
@@ -756,6 +794,23 @@ class ExternalLint(gatelib.StartedTogether):
                             r"listed twice$", exit_code=2)
         self.assertEqual(result.output.count("ERROR "), 1, result.describe())
 
+    def test_rejects_a_malformed_pin_of_the_attack_records(self):
+        """`attack` of a dataset entry (roadmap item R3b): {records, why}, with a why
+        that is not TODO, and records 'all' or record numbers in rising order."""
+        _, result = self.started("attack_shape")
+        self.assert_rejects(result, r"^ERROR SOURCES\.json dataset '[^']+': attack must be "
+                            r"\{records, why\}$", exit_code=2)
+        _, result = self.started("attack_todo")
+        self.assert_rejects(result, r"^ERROR SOURCES\.json dataset '[^']+': attack\.why must say "
+                            r"what makes these records the attack", exit_code=2)
+        _, result = self.started("attack_order")
+        self.assert_rejects(result, r"^ERROR SOURCES\.json dataset '[^']+': attack\.records must "
+                            r"be 'all' or a list of record numbers", exit_code=2)
+        _, result = self.started("attack_zero")
+        self.assert_rejects(result, r"^ERROR SOURCES\.json dataset '[^']+': attack\.records must "
+                            r"be 'all' or a list of record numbers", exit_code=2)
+        self.assertEqual(result.output.count("attack.records must be"), 3, result.describe())
+
     def test_rejects_the_same_bytes_under_two_paths(self):
         _, result = self.started("duplicate_bytes")
         self.assert_rejects(result, r"^ERROR SOURCES\.json dataset '[^']+/planted_twin': the "
@@ -900,7 +955,9 @@ class ExternalRecords(gatelib.StartedTogether):
             "declared_no_record", "unavailable_enforce", "origins_enforce",
             "unavailable_one_shadow", "not_a_record", "count_changed", "line_not_object",
             "not_utf8", "case_clash", "unstorable_value", "long_integer", "twice_envelope",
-            "label_not_in_yml", "yml_technique", "twin", "twin_attack_only", "self_declared",
+            "label_not_in_yml", "yml_technique", "twin", "twin_shadow", "twin_attack_only",
+            "unpinned", "unpinned_miss", "partly_pinned", "pin_names_no_record",
+            "correlation_unpinned", "self_declared",
             "self_declared_plain", "benign_view", "benign_view_enforce", "benign_view_declared",
             "benign_view_stale", "unnamed", "unnamed_enforce", "unnamed_quiet_enforce",
             "unnamed_fire", "unnamed_na", "unnamed_named", "unnamed_named_old_schema")
@@ -922,9 +979,10 @@ class ExternalRecords(gatelib.StartedTogether):
                           *[a for k in (keys or RULES) for a in ("--rule", RULES[k])])
 
     @classmethod
-    def standard(cls, tree, **bodies):
-        """The four constructed datasets; `bodies` replaces the bytes of some."""
-        return plant_set(tree, {k: bodies.get(k, body_of(tree, k)) for k in SET})
+    def standard(cls, tree, attack=None, **bodies):
+        """The four constructed datasets; `bodies` replaces the bytes of some, and
+        `attack` the pin of the attack records of some (plant_set())."""
+        return plant_set(tree, {k: bodies.get(k, body_of(tree, k)) for k in SET}, attack=attack)
 
     @classmethod
     def facts(cls):
@@ -1159,15 +1217,60 @@ class ExternalRecords(gatelib.StartedTogether):
         twin = case(tree, "snapshot", SET["snapshot"][4])["events"]
         return jsonl(near + twin)
 
+    # The pin of the twin dataset: line 1 is its attack record.
+    TWIN_PIN = {"records": [1], "why": "constructed by detections/tests: line 1 is the attack "
+                                       "record; the yml calls line 2 benign"}
+
     @classmethod
     def begin_twin(cls, tree):
-        cls.standard(tree, snapshot=cls.twin_body(tree))
+        cls.standard(tree, attack={"snapshot": cls.TWIN_PIN}, snapshot=cls.twin_body(tree))
         return cls.start_enforce(tree, "snapshot")
 
     @classmethod
+    def begin_twin_shadow(cls, tree):
+        cls.standard(tree, attack={"snapshot": cls.TWIN_PIN}, snapshot=cls.twin_body(tree))
+        return cls.start_gate(tree)
+
+    @classmethod
     def begin_twin_attack_only(cls, tree):
-        cls.standard(tree, snapshot=jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]))
+        cls.standard(tree, attack={"snapshot": cls.TWIN_PIN},
+                     snapshot=jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]))
         return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_unpinned(cls, tree):
+        # The rule fires on the dataset of its technique, and SOURCES.json pins no
+        # attack record of the dataset.
+        cls.standard(tree, attack={"snapshot": None})
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_unpinned_miss(cls, tree):
+        # No pin and no hit: a MISS, as with a pin.
+        cls.standard(tree, attack={"snapshot": None},
+                     snapshot=jsonl(case(tree, "snapshot", SNAPSHOT_NEAR_MISS)["events"]))
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_partly_pinned(cls, tree):
+        # Two records that the rule fires on (line 1 is the twin with one more key);
+        # only line 2 is pinned.
+        positive = case(tree, "snapshot", SET["snapshot"][4])["events"][0]
+        cls.standard(tree, attack={"snapshot": dict(cls.TWIN_PIN, records=[2])},
+                     snapshot=jsonl([dict(positive, plantedCopy="1"), positive]))
+        return cls.start_enforce(tree, "snapshot")
+
+    @classmethod
+    def begin_pin_names_no_record(cls, tree):
+        # The pin names line 3 of a file of 2 records.
+        cls.standard(tree, attack={"snapshot": dict(cls.TWIN_PIN, records=[1, 3])},
+                     snapshot=cls.twin_body(tree))
+        return cls.start_gate(tree)
+
+    @classmethod
+    def begin_correlation_unpinned(cls, tree):
+        cls.standard(tree, attack={"copyfail": None})
+        return cls.start_enforce(tree, "copyfail")
 
     # The planted change to the rule: it stops reading `get` (the constructed record is
     # a get of a secret), so the rule misses its dataset.
@@ -1268,7 +1371,8 @@ class ExternalRecords(gatelib.StartedTogether):
     @classmethod
     def begin_unnamed_fire(cls, tree):
         cls.standard(tree)
-        entry = plant_unnamed(tree, cls.unnamed_body(tree))
+        entry = plant_unnamed(tree, cls.unnamed_body(tree),
+                              attack=dict(cls.TWIN_PIN, records=[2]))
         declare(tree, cls.unnamed_declaration(entry, "fire", "same procedure: planted"))
         return cls.start_enforce(tree, "snapshot")
 
@@ -1832,36 +1936,56 @@ class ExternalRecords(gatelib.StartedTogether):
                             r"techniques \['T1530'\]; the yml at the commit names \['T1537'\]$",
                             exit_code=2)
 
-    @gatelib.known_gap(
-        "ext-fire-on-another-record",
-        gate="detections/check_external_records.py --enforce",
-        reason="A dataset of splunk/attack_data is not labelled record by record, and "
-               "SOURCES.json pins no attack record: a rule that fires on any record of a "
-               "same-technique dataset gives FIRE. The planted dataset holds the attack "
-               "record, which the rule misses, and a record that its yml calls benign, on "
-               "which the rule fires; the gate reports FIRE. The real FIC dataset of T1098.001 "
-               "holds such a benign twin (its yml says so). In shadow mode no verdict fails, so "
-               "only the report is wrong today.",
-        closes="R3b")
-    def test_gap_fire_on_a_record_that_is_not_the_attack(self):
-        """WANTED: a FIRE counts only a hit on a pinned attack record; a dataset whose
-        hits are all on other records is a MISS (or a fault: no attack record pinned)."""
+    def test_rejects_a_fire_on_a_record_that_is_not_the_attack(self):
+        """Roadmap item R3b: a FIRE counts only a hit on a pinned attack record. The
+        dataset holds the attack record (line 1, pinned), which the rule misses, and a
+        record that its yml calls benign (line 2), on which the rule fires: a MISS."""
+        key, ds = re.escape(rule_key(RULES["snapshot"])), self.id_of("snapshot")
         _, result = self.started("twin")
-        if result.returncode == 0:
-            # The rule misses the attack record alone (a run of the dataset with line 1 only),
-            fire = row(result, rf"^FIRE      {re.escape(rule_key(RULES['snapshot']))} on "
-                               rf"{self.id_of('snapshot')}  .*$")
-            _, alone = self.started("twin_attack_only")
-            self.assertEqual(alone.returncode, 1, alone.describe())
-            self.assertRegex(alone.output, re.compile(
-                rf"^MISS      {re.escape(rule_key(RULES['snapshot']))} on {self.id_of('snapshot')}"
-                r"  0 of 1 record\(s\)", re.MULTILINE))
-            # and the FIRE comes from line 2 only: the record that the yml calls benign.
-            self.assertIn("1/2 record(s) (line 2)", fire)
-        self.assert_saw(result, rf"^[A-Z][A-Z -]*\S\s+{re.escape(rule_key(RULES['snapshot']))} on "
-                                rf"{self.id_of('snapshot')}\b")
-        self.assert_rejects(result, rf"^(MISS|ERROR|UNPINNED)\b.*{self.id_of('snapshot')}\b.*"
-                                    r"attack record")
+        self.assert_saw(result, rf"^[A-Z][A-Z -]*\S\s+{key} on {ds}\b")
+        self.assert_rejects(result, rf"^MISS      {key} on {ds}  1/2 record\(s\) \(line 2\): no "
+                            r"hit is on a pinned attack record \(SOURCES\.json pins: 1\)  "
+                            r"\[same technique T1537\]$", exit_code=1)
+        self.assertNotRegex(result.output, re.compile(rf"^FIRE\s+{key} on {ds}\b", re.MULTILINE))
+        self.assertRegex(result.output, re.compile(
+            r"expected pair\(s\): 0 fire, 1 miss, 0 declared; .*enforce: 1 verdict\(s\) fail$",
+            re.MULTILINE))
+        # The rule misses the attack record alone too (a run with line 1 only).
+        _, alone = self.started("twin_attack_only")
+        self.assert_rejects(alone, rf"^MISS      {key} on {ds}  0 of 1 record\(s\)", exit_code=1)
+        # Shadow mode reports the same row and fails nothing.
+        _, shadow = self.started("twin_shadow")
+        self.assert_accepts(shadow, r"shadow: \d+ verdict\(s\) would fail --enforce$")
+        self.assertRegex(shadow.output, re.compile(rf"^MISS      {key} on {ds}  1/2 record",
+                                                   re.MULTILINE))
+
+    def test_rejects_a_hit_on_a_dataset_with_no_pinned_attack_record(self):
+        """A hit on a dataset of which SOURCES.json pins no attack record is UNPINNED,
+        not a FIRE: a human pins the attack records. A correlation too."""
+        key, ds = re.escape(rule_key(RULES["snapshot"])), self.id_of("snapshot")
+        _, result = self.started("unpinned")
+        self.assert_rejects(result, rf"^UNPINNED  {key} on {ds}  1/1 record\(s\) \(line 1\): "
+                            r"SOURCES\.json pins no attack record of the dataset", exit_code=1)
+        self.assertRegex(result.output, re.compile(
+            r"expected pair\(s\): 0 fire, 0 miss, 1 unpinned, 0 declared; ", re.MULTILINE))
+        _, miss = self.started("unpinned_miss")
+        self.assert_rejects(miss, rf"^MISS      {key} on {ds}  0 of 1 record\(s\)", exit_code=1)
+        self.assertNotIn("UNPINNED", miss.output)
+        key, ds = re.escape(rule_key(RULES["copyfail"])), self.id_of("copyfail")
+        _, corr = self.started("correlation_unpinned")
+        self.assert_rejects(corr, rf"^UNPINNED  {key} on {ds}  1 alert\(s\), ", exit_code=1)
+
+    def test_a_fire_says_how_many_hits_are_on_a_pinned_attack_record(self):
+        key, ds = re.escape(rule_key(RULES["snapshot"])), self.id_of("snapshot")
+        _, result = self.started("partly_pinned")
+        self.assert_accepts(result, rf"^FIRE      {key} on {ds}  2/2 record\(s\) \(line 1, line "
+                            r"2\); 1 of them on a pinned attack record  \[same technique T1537\]$")
+
+    def test_rejects_a_pin_that_names_no_record(self):
+        _, result = self.started("pin_names_no_record")
+        self.assert_rejects(result, rf"^ERROR {self.id_of('snapshot')}: SOURCES\.json pins the "
+                            r"attack record\(s\) 3; the loader read no record with that number",
+                            exit_code=2)
 
     @gatelib.known_gap(
         "ext-self-added-declaration",

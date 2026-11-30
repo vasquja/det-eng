@@ -20,7 +20,13 @@
       ],
       "sourcetype": "__json",
       "yml": "datasets/attack_techniques/T1053.007/kubernetes_audit_cron_job_creation/kubernetes_audit_cron_job_creation.yml",
-      "yml_sha256": "4df327e45048d47b0df362e585cfd915a208b65a51fa212f2ce65597cc4fd176"
+      "yml_sha256": "4df327e45048d47b0df362e585cfd915a208b65a51fa212f2ce65597cc4fd176",
+      "attack": {
+        "records": [
+          1
+        ],
+        "why": "the one record of the file is the create of a CronJob (batch/v1 cronjobs, default/kubernetes-cron-job), which is what the yml describes: the creation of a cron job."
+      }
     },
     {
       "id": "T1068/linux_auditd_copy_fail/linux_auditd",
@@ -41,6 +47,10 @@
           "CVE-2026-31431"
         ],
         "why": "the yml describes the dataset as Copy Fail privilege escalation; CVE-2026-31431 is the CVE of Copy Fail that the title of T1068/copyfail_af_alg_authencesn.yml names"
+      },
+      "attack": {
+        "records": "all",
+        "why": "the yml describes the file as the audit log of one Copy Fail privilege escalation run in a lab (attack range) and labels no record as benign. The capture has no label for each record, so the pin is the capture: a record of the background activity of the host is pinned too."
       }
     },
     {
@@ -184,7 +194,13 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1098.001/azure_ad_federated_identity_credential/azure_ad_federated_identity_credential.yml",
-      "yml_sha256": "8e7019fd99b044ca683f26edca1be4b4ae33f54a477a7074fb6b2fbad97e0330"
+      "yml_sha256": "8e7019fd99b044ca683f26edca1be4b4ae33f54a477a7074fb6b2fbad97e0330",
+      "attack": {
+        "records": [
+          1
+        ],
+        "why": "line 1 is the `Update service principal` that adds the federated identity credential (the modified property FederatedIdentityCredentials). The yml calls line 2 benign: an `Update service principal` that changes only DisplayName, kept to test a filter."
+      }
     },
     {
       "id": "T1098.001/azure_ad_service_principal_credentials/azure-audit",
@@ -212,7 +228,11 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1098.003/azure_ad_admin_consent/azure_ad_admin_consent.yml",
-      "yml_sha256": "4fe9f057b2d6cca5df61f11ac8b4913f37a1252da97380167d8fab5b05ddc0c9"
+      "yml_sha256": "4fe9f057b2d6cca5df61f11ac8b4913f37a1252da97380167d8fab5b05ddc0c9",
+      "attack": {
+        "records": "all",
+        "why": "the yml describes the file as one manual grant of admin consent to an application registration, and labels no record as benign: the 7 records are the add of the application BadApp and of its service principal, its permission updates, the consent and the two app-role grants."
+      }
     },
     {
       "id": "T1098.003/azure_ad_assign_global_administrator/azure-audit",
@@ -254,7 +274,13 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1098.003/azure_ad_bypass_admin_consent/azure_ad_bypass_admin_consent.yml",
-      "yml_sha256": "1e0667c246460db152f6818883d1b4a672968865371f71b3fb1a0bb4780bd315"
+      "yml_sha256": "1e0667c246460db152f6818883d1b4a672968865371f71b3fb1a0bb4780bd315",
+      "attack": {
+        "records": [
+          1
+        ],
+        "why": "line 1 is the `Add app role assignment to service principal` that the yml describes (New-MgServicePrincipalAppRoleAssignedTo, which bypasses the admin consent). Line 2 removes the same assignment: the clean-up, not the attack."
+      }
     },
     {
       "id": "T1098.003/azure_ad_pim_role_activated/azure-audit",
@@ -310,7 +336,13 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1098.003/azure_ad_spn_privesc/azure_ad_spn_privesc.yml",
-      "yml_sha256": "900765a1b3c76a4b6764454c2da5ce7da71f32886b64422e72177f1ffbff62eb"
+      "yml_sha256": "900765a1b3c76a4b6764454c2da5ce7da71f32886b64422e72177f1ffbff62eb",
+      "attack": {
+        "records": [
+          1
+        ],
+        "why": "the one record of the file is the `Add app role assignment to service principal` of the privilege escalation that the yml describes."
+      }
     },
     {
       "id": "T1185/aws_concurrent_sessions_from_different_ips/cloudtrail",
@@ -338,7 +370,16 @@
       ],
       "yml": "datasets/attack_techniques/T1485/decommissioned_buckets/decommissioned_buckets.yml",
       "yml_sha256": "2d789af0787d52def61dc1397a02d7f82169c5a9e3a6fd1fff591e7848a7473b",
-      "unnamed": "Native CloudTrail records of the bucket capture that the yml describes: CreateBucket, PutBucketPublicAccessBlock, PutBucketPolicy and DeleteBucket of one test bucket, each event two times. The yml of the directory names only web_cloudfront_access.log."
+      "unnamed": "Native CloudTrail records of the bucket capture that the yml describes: CreateBucket, PutBucketPublicAccessBlock, PutBucketPolicy and DeleteBucket of one test bucket, each event two times. The yml of the directory names only web_cloudfront_access.log.",
+      "attack": {
+        "records": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "why": "the yml of the directory describes a bucket that its authors made public. Lines 3 and 4 are the PutBucketPolicy that allows s3:GetObject to the principal `*` (one event, two times in the file), and lines 5 and 6 are the PutBucketPublicAccessBlock that sets the four settings to false (one event, two times). Not pinned: the CreateBucket (lines 7 and 8) and the DeleteBucket (lines 1 and 2)."
+      }
     },
     {
       "id": "T1490/aws_bucket_version/cloudtrail",
@@ -394,7 +435,16 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1528/azure_ad_user_consent_granted/azure_ad_user_consent_granted.yml",
-      "yml_sha256": "f10fd3db10a2f3d5bb06301ea7da1464252bcd82dc0a75c98772e6e39564f23b"
+      "yml_sha256": "f10fd3db10a2f3d5bb06301ea7da1464252bcd82dc0a75c98772e6e39564f23b",
+      "attack": {
+        "records": [
+          6,
+          7,
+          8,
+          9
+        ],
+        "why": "lines 6 to 9 are the audit records of the consent grant that the yml describes, for the application Bad App 1: `Consent to application`, `Add app role assignment grant to user`, `Add delegated permission grant` and `Add service principal`. Lines 1 to 5 are sign-in records of the user, and line 10 is an `Update user` of an authenticator detail."
+      }
     },
     {
       "id": "T1528/device_code_authentication/azure-audit",
@@ -408,7 +458,13 @@
       ],
       "sourcetype": "azure:monitor:aad",
       "yml": "datasets/attack_techniques/T1528/device_code_authentication/device_code_authentication.yml",
-      "yml_sha256": "25c9649039e44b298bac8cbde1b9d00102c6b607c2f313a28cbe3388ef079b60"
+      "yml_sha256": "25c9649039e44b298bac8cbde1b9d00102c6b607c2f313a28cbe3388ef079b60",
+      "attack": {
+        "records": [
+          3
+        ],
+        "why": "line 3 is the one sign-in of the file with the authentication protocol deviceCode: the device code phishing that the yml describes. The other 15 records are sign-ins without that protocol (of service principals, non-interactive, or of the user)."
+      }
     },
     {
       "id": "T1537/aws_ami_shared_public/aws_cloudtrail_events",
@@ -422,7 +478,14 @@
       ],
       "sourcetype": "aws:cloudtrail",
       "yml": "datasets/attack_techniques/T1537/aws_ami_shared_public/aws_ami_shared_public.yml",
-      "yml_sha256": "2546d01240580d8028c5391c9a2fb89da9ec39630b307d8d2bbf83c87a00a939"
+      "yml_sha256": "2546d01240580d8028c5391c9a2fb89da9ec39630b307d8d2bbf83c87a00a939",
+      "attack": {
+        "records": [
+          1,
+          2
+        ],
+        "why": "the yml describes the two cases: an AMI shared with another account (line 1, a ModifyImageAttribute that adds a userId) and an AMI made public (line 2, one that adds the group all)."
+      }
     },
     {
       "id": "T1537/aws_snapshot_exfil/aws_cloudtrail_events",
@@ -436,7 +499,17 @@
       ],
       "sourcetype": "aws:cloudtrail",
       "yml": "datasets/attack_techniques/T1537/aws_snapshot_exfil/aws_snapshot_exfil.yml",
-      "yml_sha256": "31b0a2c4e1c0b52a4e844b47e932f121f2ad3da9230b6b7b666164ac134d09c1"
+      "yml_sha256": "31b0a2c4e1c0b52a4e844b47e932f121f2ad3da9230b6b7b666164ac134d09c1",
+      "attack": {
+        "records": [
+          1,
+          2,
+          4,
+          7,
+          8
+        ],
+        "why": "the yml describes the share of a snapshot with another account. Lines 1, 2, 4 and 8 are successful ModifySnapshotAttribute calls that add a userId, and line 7 adds the group all. Not pinned: line 3 removes a permission, line 5 failed (Client.InvalidAMIAttributeItemValue), line 6 adds nothing, and line 9 is the CreateSnapshot."
+      }
     },
     {
       "id": "T1552.007/kube_audit_get_secret/kube_audit_get_secret",
@@ -450,7 +523,13 @@
       ],
       "sourcetype": "aws:cloudwatchlogs",
       "yml": "datasets/attack_techniques/T1552.007/kube_audit_get_secret/kube_audit_get_secret_old.yml",
-      "yml_sha256": "3da06faefd8abea9733208f9660ca09aee4ffaa0997bb6579e89587e12ce535a"
+      "yml_sha256": "3da06faefd8abea9733208f9660ca09aee4ffaa0997bb6579e89587e12ce535a",
+      "attack": {
+        "records": [
+          1
+        ],
+        "why": "the one record of the file is the get of a Secret (default/my-secret), which is what the yml describes."
+      }
     },
     {
       "id": "T1556.006/aws_new_mfa_method_registered_for_user/cloudtrail",
