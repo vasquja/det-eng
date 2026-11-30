@@ -74,6 +74,14 @@
       "sha256": "43598377a83fb710074244d14b1d8af9d11eee55484b23822a86046025ef7efd"
     },
     {
+      "rule": "T1098.001/entra_app_federated_credential_backdoor.yml",
+      "dataset": "T1098.001/azure_ad_service_principal_credentials/azure-audit",
+      "expect": "n/a",
+      "why": "another procedure: the 1 record is an `Update application – Certificates and secrets management` event that adds a client secret (the modified property KeyDescription, KeyType=Password). The rule reads the write of a federated identity credential (the modified property FederatedIdentityCredentials); TRR9013 leaves secrets and certificates out of its scope.",
+      "rule_digest": "65bd3b139fe49ba9d1a79f270479d9586d6b689a57989fbbbb5322084c300959",
+      "sha256": "0a6de8d20356feb056af2d90a17d82012348236f70b67b60a57f680016b7326e"
+    },
+    {
       "rule": "T1528/entra_device_code_authentication.yml",
       "dataset": "T1528/azure_ad_user_consent_blocked/azure_ad_user_consent_blocked",
       "expect": "n/a",

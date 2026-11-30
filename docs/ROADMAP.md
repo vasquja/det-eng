@@ -4,7 +4,7 @@ The ordered work for this repository. An AI agent owns and maintains the codebas
 (see [`AGENTS.md`](../AGENTS.md)). This file is how one session tells the next
 what the direction is.
 
-Last update: 2026-11-19.
+Last update: 2026-11-30.
 
 ## The goal
 
@@ -57,7 +57,7 @@ The order matters. Tests for the gates come before each change to the gates.
 | R7 | **Representation variants in the oracle** (design 4.7). Run each case as compact JSON, sorted JSON, a multi-valued list model, case-sensitive `LIKE` and RE2. Correct the two GCP rules that lose their hit under compact JSON. Write `detections/SEMANTICS.md`. | done | R2 | A check fails on a new divergence between variants. The known losses are listed as expected, each with a reason. Two rules lose their hit under compact JSON today: `T1199/gcp_workforce_principalset_privileged_binding.yml` and `T1098.001/gcp_workload_identity_federation_sa_binding.yml`. This item records both in `detections/RULE_DEFECTS.md` and corrects them. Done: #76 added the check `detections/check_variants.py` (the job `representation-variants` of `detection-quality.yml`) and its expected list `detections/variants/expected.json`, in which each known loss has a reason; it recorded the two compact-JSON losses in `detections/RULE_DEFECTS.md` (entry C17, closed: both rules are corrected), and it wrote `detections/SEMANTICS.md`. On `main` at `3d265bc` the run 43722669388 of `detection-quality.yml` passed, with the job `representation-variants`. |
 | R3 | **External records** (design 4.3). Records that the agent did not write, from `splunk/attack_data` (Apache-2.0), pinned by hash. A same-technique record must fire the rule unless a protected file says why not. | done | R2 | The check runs in CI in shadow mode and reports each rule's result on each same-technique dataset. The first real-record miss has a defect entry. The item is `done` when the job `external-records` is green on `main`, that defect entry is merged, and `gatelib.py --gaps` lists no gap that names R3 (see the note for R3 below). Done: the defect entry is C21 of `detections/RULE_DEFECTS.md` (#93). On `main` at `c714d30` (the merge of #93) the job `external-records` passed in shadow mode (detection-quality run 44581577886), and `gatelib.py --gaps` lists no gap that names R3. |
 | R3b | **External records are enforced** (design 4.3). After a green shadow period, the job `external-records` runs `--enforce` and is a required check. `SOURCES.json` pins the attack record of each dataset, and a FIRE must come from that record and not from a benign twin of the dataset (the FIC dataset of T1098.001 holds one). Item 1 of the definition of done (`AGENTS.md`, "Fires") names the same-technique external records. A pair that was read on the base branch and is `NOT READ` on the head fails (a change of the log source of a rule hides a `MISS`), and the online run checks the sha256 and the yml of each `excluded` entry too. | not started | R3 | The job runs `--enforce` and is in the ruleset. A hit on a record that is not a pinned attack record is not a FIRE: the known-gap test `ext-fire-on-another-record` is a rejection test. |
-| R3c | **A benign view of the external records** (design 4.3). Each rule is scored, as a shadow benign slice, on every dataset of its log source and not only on the datasets of its technique: also on the files that no yml names, deduplicated by sha256 and by event (a file can hold each event two times). A hit is a triage item for a human, never a budget. | in progress | R3 | The report gives a row for each hit of a rule on a dataset of another technique. It never changes `detections/benign/scores.json` or `budgets.json`. PR-1 gives the view on the pinned datasets (see the note for R3c below). PR-2 pins the files that no yml names, by the owner's decision of 2026-11-29: the check is true on the branch of PR-2, and the item is `done` when PR-2 is merged and the job `external-records` passes on `main` with the 32 datasets. |
+| R3c | **A benign view of the external records** (design 4.3). Each rule is scored, as a shadow benign slice, on every dataset of its log source and not only on the datasets of its technique: also on the files that no yml names, deduplicated by sha256 and by event (a file can hold each event two times). A hit is a triage item for a human, never a budget. | done | R3 | The report gives a row for each hit of a rule on a dataset of another technique. It never changes `detections/benign/scores.json` or `budgets.json`. PR-1 gives the view on the pinned datasets (see the note for R3c below). PR-2 pins the files that no yml names, by the owner's decision of 2026-11-29: the check is true on the branch of PR-2, and the item is `done` when PR-2 is merged and the job `external-records` passes on `main` with the 32 datasets. Done on 2026-11-30: PR-2 merged with #97, and the job passed on `main` at `0742281` (the merge of #96; detection-quality run 46355867211) with 32 datasets read and 0 unavailable. |
 | R4 | **Harvest the captures of CI** (design 4.4). The lab validators write the records that the kernel or the API server produced. A scheduled job commits them as evidence. | not started | R2, T8 | A Linux or Kubernetes rule has a committed captured positive that the agent did not write by hand. |
 | R5 | **Provenance tiers** (design 4.5). Each case and fixture says where it came from. The coverage report shows `proven-live`, `proven-recorded`, `proven-synthetic` and `claimed`. Stop calling a hand-written fixture "recorded". | not started | R3 | The coverage report does not call a cloud procedure Proven when its only evidence is a fixture that the agent wrote. |
 | R6 | **Mutation ratchet** (design 4.6). Each change to a rule is proven by its evidence: each change to the logic of a rule, undone alone, must change a verdict on a case, a fixture or a corpus record of the head (`detections/check_mutants.py`, a step of the job `sufficiency-ratchet`). | done | R2 | A pull request that adds a dead or over-broad item to a rule fails. The item is `done` when that step has run green on a pull request after this item is merged. Done: #82 merged on 2026-11-16 at 16:11 UTC (`dd494ef`). The step ran and passed in the last run of each of seven pull requests that merged after it (the last run of #83, which merged 9 s after #82, came before it): #84 (run 43905454885), #81 (43908450485), #85 (44004316610), #87 (44030089037), #86 (44041652805), #90 (44146874607) and #91 (44206998886). In each run it judged 0 changed rules, because no pull request after #82 changed a rule file (#81 changed only a sidecar). So CI has not yet shown the step fail on a real dead or over-broad item. The gate tests (`detections/tests/test_mutants.py`) show each rejection. |
@@ -359,8 +359,11 @@ Design 4.3 gives 39, 18, 12, 112 and 6; these numbers match none of these bases.
 - **C21 is closed** (2026-11-29). The rule also reads the owner of the subject and the
   lower-case keys, so the pair on `T1098.001/azure_ad_federated_identity_credential`
   is `FIRE` on line 1 and needs no declaration. The limits that stay are the open
-  entry C22. The `MISS` on `T1098.001/azure_ad_service_principal_credentials` stays:
-  it is another procedure, and it needs the `n/a` declaration of the owner.
+  entry C22. The pair on `T1098.001/azure_ad_service_principal_credentials` has the
+  `n/a` declaration `another procedure:` (a client secret added; the owner's decision
+  of 2026-11-29, written after the change to the rule because a declaration holds
+  the digest of the rule). The run now gives 40 expected pairs: 11 fire, 0 miss and
+  29 declared, and `--enforce` exits 0. The job stays in shadow mode until R3b.
 
 Note for R3c. The benign view is a part of `detections/check_external_records.py`
 (`detections/README.md`, "External records", **Benign view**).
@@ -399,8 +402,9 @@ Note for R3c. The benign view is a part of `detections/check_external_records.py
   that sets the four settings to `false`. Both are true positives of the procedure of
   the rule (the capture is a bucket that its authors made public), not a false
   positive class and not a defect. They have no `fire` declaration (section 4).
-- **What remains.** R3c is `done` when PR-2 is merged and the job `external-records`
-  passes on `main` with the 32 datasets. The gate does not prove that no other yml of
+- **Done** (2026-11-30). PR-2 merged with #97, and the job `external-records` passed
+  on `main` at `0742281` with the 32 datasets (run 46355867211).
+- **Limits that stay.** The gate does not prove that no other yml of
   the repository names an `unnamed` file (it reads the one yml of the entry): the
   owner reviews that. The online run does not read an excluded file (R3b).
 
@@ -507,7 +511,6 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | Labels, the off switch, `null-safety` as a required check | `setup/repository-settings.md`, steps 1 to 5 | |
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
-| The declaration for the last `MISS` row of the external-records report: `T1098.001/entra_app_federated_credential_backdoor.yml` on `T1098.001/azure_ad_service_principal_credentials/azure-audit` (a client secret, another procedure: `n/a` with its reason). The other pair of that rule fires now (C21 is closed). The other 28 are decided (2026-11-29) | `detections/external/README.md`, "expectations.json"; the note for R3 | Blocks R3b |
 | Optional: a `fire` declaration for each of the two hits of the benign view on `T1485/decommissioned_buckets/cloudtrail` (true positives of two T1537 rules) | `detections/external/README.md`, "Files that no yml names"; the note for R3c | |
 
 ## 5. New detections
