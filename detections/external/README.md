@@ -243,19 +243,21 @@ pinned commit: it found no unnamed Azure, Kubernetes or GCP file.
 | `fire` | `same procedure:` | A pair that is not expected (related, other procedure, no technique in common) must fire. | the rule does not fire: `MISS` |
 
 **The declarations of 2026-11-29** (the owner's decisions; the pin `4b19e4b6`). The
-file holds 31:
+file holds 32 (the last one was added on 2026-11-30):
 
 | `expect` | Pairs | Which |
 |----------|------:|-------|
 | `fire` | 3 | `T1528/entra_illicit_oauth_consent_grant.yml` on the T1098.003 datasets `azure_ad_admin_consent`, `azure_ad_bypass_admin_consent` and `azure_ad_spn_privesc`: an app-role grant of a high-privilege application permission (TRR9017.AZR.C), which the yml files under another technique. They were the three rows of the benign view before. |
 | `quiet` | 1 | The same rule on `T1528/azure_ad_user_consent_blocked`: the consent has the result `failure` (a policy blocked it). |
 | `n/a`, `not in the capture:` | 4 | The two dirtyfrag rules of T1068 on the two Dirty Frag captures: no capture holds a `socket()` record. |
-| `n/a`, `another procedure:` | 23 | 14: the seven other T1537 rules on the AMI and the snapshot dataset (EC2 events only). 3: the three AWS rules of T1078.004 on a root console login. 2: the Entra federated sign-in rule on user sign-ins. 3: the device-code rule on the three consent datasets. 1: the token-request rule on a get of a Secret. |
+| `n/a`, `another procedure:` | 24 | 14: the seven other T1537 rules on the AMI and the snapshot dataset (EC2 events only). 3: the three AWS rules of T1078.004 on a root console login. 2: the Entra federated sign-in rule on user sign-ins. 3: the device-code rule on the three consent datasets. 1: the token-request rule on a get of a Secret. 1: the Entra federated-credential rule on a client secret that is added to an application. |
 
-No pair has a `known-miss` declaration. The two pairs of
-`T1098.001/entra_app_federated_credential_backdoor.yml` (defect C21) have no
-declaration: a change to that rule is open, and a declaration holds the digest of the
-rule. They are the two `MISS` rows that `--enforce` still fails.
+No pair has a `known-miss` declaration. Of the two pairs of
+`T1098.001/entra_app_federated_credential_backdoor.yml`, the pair on the
+federated-credential dataset is a `FIRE` since the change that closed defect C21, and
+the pair on the client-secret dataset has its `n/a` declaration, written after that
+change because a declaration holds the digest of the rule. No `MISS` row is left, so
+`--enforce` exits 0. The job stays in shadow mode until R3b.
 
 A why that starts with `TODO` is refused (`--suggest` prints its drafts so). A
 declaration is `STALE`, and excuses nothing, when the digest of the rule or the
