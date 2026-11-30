@@ -40,10 +40,19 @@ in a row; a row of a declaration or of an excluded file gives its why, which a h
 wrote):
 
   DATASET <id>          the file was read: its format, records, log sources, sha256
-  FIRE <rule> on <id>   the rule fired: records that it matched (a correlation:
-                        alerts, and the distinct records that are their evidence)
+  FIRE <rule> on <id>   the rule fired on a pinned attack record of the dataset
+                        (`attack` of its entry in SOURCES.json, roadmap item R3b):
+                        records that it matched (a correlation: alerts, and the
+                        distinct records that are their evidence; an alert counts
+                        when one of its evidence records is pinned). When some hits
+                        are on other records, the row says how many are on a pinned one
+  UNPINNED <rule> on <id>   an expected pair with a hit, on a dataset of which
+                        SOURCES.json pins no attack record: not a FIRE; a human pins
   MISS <rule> on <id>   an expected pair with no hit, and the nearest record with
-                        the items of the rule that it fails
+                        the items of the rule that it fails; or a pair whose hits
+                        are all on records that are not pinned attack records (a
+                        record that the yml calls benign): the row gives the hits
+                        and the pins
   RELATED, OTHER-PROCEDURE    reported pairs, with their hits
   NOT READ <rule> on <id>     same technique and product, but no record of the
                               rule's log source (an Entra sign-in rule on an audit
@@ -95,7 +104,7 @@ of the rule (check_sufficiency.detection_digest) and the sha256 of the dataset:
 
 Exit codes:
   0  shadow mode (the default): no verdict fails the run.
-  1  --enforce only: a MISS without a declaration, a STALE declaration, a declared
+  1  --enforce only: a MISS without a declaration, an UNPINNED hit, a STALE declaration, a declared
      quiet that fired, an n/a that fired, a known-miss that fires, or a declared
      fire that missed. Never a BENIGN-VIEW row.
   2  in every mode, a structural fault: a malformed SOURCES.json, expectations.json
@@ -110,7 +119,9 @@ Exit codes:
      only in the letter case of their ASCII letters, records of one log source with
      more than 1900 distinct keys, a yml at the commit that does not agree with its
      entry (its path, techniques, sourcetype, procedure label or a CVE of the label;
-     --lint: a label in CVE form that is not one of its CVEs), an `unnamed` entry whose
+     --lint: a label in CVE form that is not one of its CVEs), a malformed `attack` pin
+     (--lint) or one that names a record number that the loader did not read, an
+     `unnamed` entry whose
      yml names its file (--lint: one with a sourcetype, a procedure, another technique
      than its folder, no reason, or a yml of another directory), a cache entry that is
      not a regular file or cannot be read or written, a rule that does not compile,
@@ -558,6 +569,14 @@ def read_one(report, ds, commit, cache, offline, syscalls, deadline):
                      f"{ds['records']}. A loader that drops records, or a file that changed "
                      "shape, is a fault, not a miss")
         return None
+    if isinstance(ds.get("attack", {}).get("records"), list):
+        numbers = {xr.record_number(r.where) for r in records}
+        absent = [n for n in ds["attack"]["records"] if n not in numbers]
+        if absent:
+            report.error(f"{ds['id']}: SOURCES.json pins the attack record(s) "
+                         f"{', '.join(map(str, absent))}; the loader read no record with "
+                         "that number. A pin that names no record proves nothing")
+            return None
     routed = {}
     for r in records:
         if r.logsource:
@@ -635,14 +654,39 @@ def evaluate(report, ds, routed, rules, decls, stale, tables):
         elif d and d["expect"] == "known-miss":
             verdict = "known-miss fires" if hits else "known-miss"
         elif expected:
-            verdict = "fire" if hits else "miss"
+            # Roadmap item R3b: a hit is a FIRE only on a pinned attack record of the
+            # dataset (`attack` in SOURCES.json). An alert of a correlation counts when
+            # one of its evidence records is pinned.
+            pinned = xr.attack_numbers(ds, [r.where for rs in routed.values() for r in rs])
+            on_attack = [hit for hit in hits
+                         if pinned and any(xr.record_number(wheres[i]) in pinned for i in hit)]
+            entry["attack_pinned"] = pinned is not None
+            entry["hits_on_attack"] = len(on_attack)
+            if not hits:
+                verdict = "miss"
+            elif pinned is None:
+                verdict = "unpinned"
+            else:
+                verdict = "fire" if on_attack else "miss off attack"
         else:
             verdict = rel
         entry["verdict"] = verdict
         why = f": {d['why']}" if d else ""
         if verdict == "fire":
             note = tag if rel in ("same", None) else f"{tag}; declared fire"
-            report.row("fire", f"FIRE      {rule.key} on {ds['id']}  {counted}  [{note}]")
+            on = "" if len(on_attack) == len(hits) else \
+                f"; {len(on_attack)} of them on a pinned attack record"
+            report.row("fire", f"FIRE      {rule.key} on {ds['id']}  {counted}{on}  [{note}]")
+        elif verdict == "unpinned":
+            report.row("unpinned", f"UNPINNED  {rule.key} on {ds['id']}  {counted}: SOURCES.json "
+                       "pins no attack record of the dataset (`attack`), so the hit is not a "
+                       "FIRE; a human pins the attack record(s)", fails=True)
+        elif verdict == "miss off attack":
+            listed = ds["attack"]["records"]
+            pins = "each record" if listed == "all" else \
+                ", ".join(map(str, listed[:5])) + (", ..." if len(listed) > 5 else "")
+            report.row("miss", f"MISS      {rule.key} on {ds['id']}  {counted}: no hit is on a "
+                       f"pinned attack record (SOURCES.json pins: {pins})  [{tag}]", fails=True)
         elif verdict == "miss":
             try:
                 near = nearest(rule, events, wheres, table)
@@ -818,7 +862,9 @@ def summarise(report, rules, args):
     summary = (f"Summary: {len(with_data)} of {len(rules)} rule(s) have a same-technique "
                f"dataset of their log source; {len(expected)} expected pair(s): "
                f"{count('fire')} fire, "
-               f"{count('miss')} miss, {declared} declared; {count('related')} related, "
+               f"{count('miss', 'miss off attack')} miss, "
+               + (f"{count('unpinned')} unpinned, " if count("unpinned") else "")
+               + f"{declared} declared; {count('related')} related, "
                f"{count('other-procedure')} other procedure, {count('not read')} not read, "
                f"{len(report.excluded)} excluded; {len(report.datasets)} dataset(s) read, "
                f"{len(dataset_unavailable(report))} unavailable; ")

@@ -143,6 +143,43 @@ def _text_ok(value):
     return isinstance(value, str) and value.strip() and not value.strip().upper().startswith("TODO")
 
 
+def attack_problem(value):
+    """Why `attack` of a dataset entry is malformed, or None. `attack` pins the attack
+    records of the dataset (roadmap item R3b): {"records": [line numbers] or "all",
+    "why": what makes them the attack, from the yml and the records}. A human decides
+    it (a pin of SOURCES.json)."""
+    if not (isinstance(value, dict) and set(value) == {"records", "why"}):
+        return "attack must be {records, why}"
+    if not _text_ok(value["why"]):
+        return ("attack.why must say what makes these records the attack, from the yml "
+                "and the records (not TODO)")
+    records = value["records"]
+    if records == "all":
+        return None
+    if not (isinstance(records, list) and records
+            and all(isinstance(n, int) and not isinstance(n, bool) and n > 0 for n in records)
+            and all(a < b for a, b in zip(records, records[1:]))):
+        return ("attack.records must be 'all' or a list of record numbers (the N of "
+                "`line N` or `record N`), each one time, in rising order")
+    return None
+
+
+def record_number(where):
+    """The N of the place `line N` or `record N` of a record."""
+    return int(where.rsplit(" ", 1)[1])
+
+
+def attack_numbers(entry, wheres):
+    """The numbers of the pinned attack records of a dataset entry among the places
+    `wheres` of its records, or None when the entry pins none. 'all': each record."""
+    attack = entry.get("attack")
+    if attack is None:
+        return None
+    if attack["records"] == "all":
+        return {record_number(w) for w in wheres}
+    return set(attack["records"])
+
+
 def _sourcetype_ok(value):
     if isinstance(value, str):
         return bool(value.strip())
@@ -151,7 +188,7 @@ def _sourcetype_ok(value):
 
 DATASET_KEYS = {"id", "path", "sha256", "size", "records", "format", "techniques",
                 "sourcetype", "yml", "yml_sha256"}
-DATASET_OPTIONAL = {"aliases", "procedure", "unnamed"}
+DATASET_OPTIONAL = {"aliases", "procedure", "unnamed", "attack"}
 EXCLUDED_KEYS = {"id", "path", "sha256", "size", "techniques", "product", "why"}
 EXCLUDED_OPTIONAL = {"aliases", "yml", "yml_sha256", "unnamed"}
 # An `unnamed` entry is a file that no yml of the repository names. No yml gives it a
@@ -305,6 +342,10 @@ def lint_sources(doc, repo=REPO):
         if "unnamed" not in e and not _sourcetype_ok(e.get("sourcetype")):
             problems.append(f"{where}: sourcetype must be the text (or the list) that the yml "
                             "gives")
+        if "attack" in e:
+            why = attack_problem(e["attack"])
+            if why:
+                problems.append(f"{where}: {why}")
         proc = e.get("procedure")
         if proc is not None and e.get("format") != "auditd-raw":
             problems.append(f"{where}: a procedure label is for a raw auditd dataset of a CVE "

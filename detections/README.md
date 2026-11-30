@@ -2320,9 +2320,13 @@ the wrong letter case, does not show in the validators, and it shows here as a
 
 **What it does not prove.**
 
-- A dataset is not labelled record by record. A `FIRE` can come from a record that
-  the dataset holds next to the attack (the FIC dataset of T1098.001 holds a benign
-  twin; known gap `ext-fire-on-another-record`, roadmap item R3b).
+- A dataset is not labelled record by record. `SOURCES.json` pins the attack records
+  of each dataset on which a rule fires (`attack`, roadmap item R3b;
+  [`external/README.md`](external/README.md#sourcesjson)), and a hit is a `FIRE` only
+  on a pinned record: a hit on the benign twin of the FIC dataset of T1098.001 is a
+  `MISS`, and a hit on a dataset with no pin is `UNPINNED`. A pin is a human reading of
+  the yml and the records; the gate does not prove it, and a pin of `"all"` (a capture
+  with no label for each record) also pins the background records of the capture.
 - The authors edited some records (the FIC yml says that tenant details were
   replaced). A dataset is a third-party sample, not a live capture.
 - The same technique is not the same procedure. Most same-technique pairs do not
@@ -2359,8 +2363,10 @@ it, or a pair that a `fire` declaration makes. The report fails (exit 2) when th
 of such an entry names the file. [`external/README.md`](external/README.md#files-that-no-yml-names)
 gives the form of the entry and the pinned files.
 
-**Rows.** `DATASET` (a file that was read), `FIRE`, `MISS` (with the nearest record
-and the items of the rule that it fails), `RELATED`, `OTHER-PROCEDURE`, `NOT READ`
+**Rows.** `DATASET` (a file that was read), `FIRE` (a hit on a pinned attack record),
+`MISS` (with the nearest record and the items of the rule that it fails, or with the
+hits that are on no pinned attack record), `UNPINNED` (a hit on a dataset with no
+pinned attack record), `RELATED`, `OTHER-PROCEDURE`, `NOT READ`
 (the dataset holds no record of the rule's log source), `QUIET`, `N/A`,
 `KNOWN-MISS <ID>`, `DECLARED QUIET, FIRED`, `STALE N/A`, `KNOWN-MISS FIRES`, `STALE`
 (a declaration that no longer applies), `EXCLUDED` (a dataset that `SOURCES.json`
@@ -2403,7 +2409,7 @@ file), a cache entry that is not a regular file or
 cannot be read, and a run that read no dataset. A run with an error ends its
 `Summary` line with `; N error(s)`, and its step summary gives the `ERROR` lines above
 the rows. `--enforce` (roadmap item R3b) also exits 1 on a `MISS` without a
-declaration and on a declaration that does not hold, and 2 on an `UNAVAILABLE`
+declaration, on an `UNPINNED` hit and on a declaration that does not hold, and 2 on an `UNAVAILABLE`
 dataset, LICENSE or syscall table.
 
 **Origins and cache.** The gate makes each URL from the pinned full commit and the

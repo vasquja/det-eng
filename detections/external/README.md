@@ -83,6 +83,27 @@ yml names"): `unnamed` with the reason, the technique of its folder, and no
   origin, checks its sha256, and fails when it does not name the path, the techniques
   or the sourcetype of the entry. Without that check, an edit of `techniques` could
   take a dataset away from the rules of its technique.
+- `attack` (optional): `{records, why}`, the pin of the attack records of the file
+  (roadmap item R3b). `records` is a list of record numbers in rising order (the N of
+  `line N` or `record N` in a row of the report), or `"all"`. `why` says what makes
+  these records the attack, from the yml and the records. A dataset is not labelled
+  record by record, and a file can hold a record that its yml calls benign (line 2 of
+  the FIC dataset of T1098.001), so a hit alone does not show that a rule found the
+  attack:
+  - a hit of an expected pair is a `FIRE` only when it is on a pinned record (an alert
+    of a correlation: when one of its evidence records is pinned);
+  - hits that are all on other records are a `MISS`, and the row gives the hits and
+    the pins;
+  - a hit on a dataset with no `attack` is `UNPINNED`, which `--enforce` fails: a
+    human pins the records;
+  - `--lint` refuses a malformed pin, and the report fails when a pinned number is not
+    the number of a record that the loader read.
+
+  A pin is a human decision, as each pin of this file is: the gate cannot prove that
+  a pinned record is the attack. `"all"` is for a file whose yml labels no record as
+  benign and whose records are one capture of the attack (the Copy Fail audit log, the
+  admin-consent flow); a record of background activity in such a file is pinned too.
+  The table "The pinned attack records" below gives each pin.
 - `procedure` (optional): `{label, cves, why}` for the raw auditd dataset of a CVE
   exploit (`--lint` refuses it on another format). The label is the CVE or the exploit
   name that the yml names, and `cves` its CVE IDs. A rule whose `cve.*` tags include
@@ -121,6 +142,25 @@ rule on each pinned dataset of its log source of another technique (the benign v
 roadmap item R3c; [`../README.md`](../README.md#external-records-splunkattack_data)).
 A file that no yml names is in scope for the benign view only, with an `unnamed`
 entry (the next section).
+
+**The pinned attack records** (proposed on 2026-11-30 for the owner's review; the pin
+`4b19e4b6`). Each dataset on which a rule fires has a pin; the `why` of each entry in
+`SOURCES.json` gives the reason in full.
+
+| Dataset | `records` | Not pinned |
+|---------|-----------|------------|
+| `T1053.007/kubernetes_audit_cron_job_creation` | 1 (of 1) | |
+| `T1068/linux_auditd_copy_fail/linux_auditd` | all (241) | no label for each record: the capture of one exploit run |
+| `T1098.001/azure_ad_federated_identity_credential` | 1 (of 2) | line 2: the `DisplayName` update that the yml calls benign |
+| `T1098.003/azure_ad_admin_consent` | all (7) | the yml labels no record as benign: one admin-consent flow |
+| `T1098.003/azure_ad_bypass_admin_consent` | 1 (of 2) | line 2: the removal of the assignment (clean-up) |
+| `T1098.003/azure_ad_spn_privesc` | 1 (of 1) | |
+| `T1485/decommissioned_buckets/cloudtrail` | 3, 4, 5, 6 (of 8) | the `CreateBucket` and the `DeleteBucket` |
+| `T1528/azure_ad_user_consent_granted` | 6, 7, 8, 9 (of 10) | lines 1 to 5 (sign-ins), line 10 (an `Update user`) |
+| `T1528/device_code_authentication` | 3 (of 16) | the 15 sign-ins without the protocol `deviceCode` |
+| `T1537/aws_ami_shared_public` | 1, 2 (of 2) | |
+| `T1537/aws_snapshot_exfil` | 1, 2, 4, 7, 8 (of 9) | line 3 (a removal), 5 (failed), 6 (adds nothing), 9 (`CreateSnapshot`) |
+| `T1552.007/kube_audit_get_secret` | 1 (of 1) | |
 
 ## Files that no yml names
 
