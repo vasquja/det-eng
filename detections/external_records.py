@@ -10,6 +10,7 @@ The gate check_external_records.py uses this module. It holds what a later reade
   Cache, obtain()                   the content-addressed cache and the fixed origins
   Deadline, fetch()                 the network time of a run (TIMEOUT, DEADLINE)
   check_yml()                       a dataset's yml at the commit against its entry
+                                    (an `unnamed` entry: the yml must not name the file)
   check_procedure()                 its procedure label against the yml and the
                                     titles and cve.* tags of the rules of its technique
   read_dataset()                    the loader of each format: one Record for each
@@ -68,7 +69,7 @@ MAX_BYTES = 50 * 1024 * 1024        # no file larger than this is fetched or rea
 # that still runs then is given up. An origin that does not answer costs one step for
 # each request, and a report makes at most 2 + one for each dataset of such requests
 # (the LICENSE, the syscall table, the yml of each dataset: a dataset whose yml does not
-# come is not downloaded), so 29 x 15 s = 435 s at the pin of 27 datasets. DEADLINE caps
+# come is not downloaded), so 34 x 15 s = 510 s at the pin of 32 datasets. DEADLINE caps
 # a slow origin. Both are under the 15 minutes of the job external-records
 # (test_external.py, ExternalRecordsJob, checks the sums).
 TIMEOUT = 15
@@ -150,9 +151,12 @@ def _sourcetype_ok(value):
 
 DATASET_KEYS = {"id", "path", "sha256", "size", "records", "format", "techniques",
                 "sourcetype", "yml", "yml_sha256"}
-DATASET_OPTIONAL = {"aliases", "procedure"}
+DATASET_OPTIONAL = {"aliases", "procedure", "unnamed"}
 EXCLUDED_KEYS = {"id", "path", "sha256", "size", "techniques", "product", "why"}
-EXCLUDED_OPTIONAL = {"aliases", "yml", "yml_sha256"}
+EXCLUDED_OPTIONAL = {"aliases", "yml", "yml_sha256", "unnamed"}
+# An `unnamed` entry is a file that no yml of the repository names. No yml gives it a
+# sourcetype or a procedure, so the entry must not hold one.
+UNNAMED_REFUSED = {"sourcetype", "procedure"}
 TOP_KEYS = {"schema", "repository", "commit", "licence", "licence_file", "licence_sha256",
             "licence_copy", "notice", "datasets", "excluded"}
 
@@ -198,6 +202,30 @@ def _common_entry(where, e, problems, ids, shas):
     if "yml_sha256" in e and not (isinstance(e["yml_sha256"], str)
                                   and SHA256.fullmatch(e["yml_sha256"])):
         problems.append(f"{where}: yml_sha256 is not 64 lower-case hex digits")
+
+
+def _unnamed_entry(where, e, problems):
+    """Checks of an entry with `unnamed`: a file that no yml names. The value is the
+    reason (what the file is, and what the yml of its directory names in its place).
+    No yml gives the file a technique, so `techniques` is the technique of its folder
+    and nothing more, and the `yml` of the entry (the report proves that it does not
+    name the file) is a yml of the directory of the file."""
+    if not _text_ok(e.get("unnamed")):
+        problems.append(f"{where}: unnamed must say what the file is and why no yml names "
+                        "it (text, not TODO)")
+    m = DATA_PATH.fullmatch(e["path"]) if _path_ok(e.get("path")) else None
+    if m and e.get("techniques") != [m.group(1)]:
+        problems.append(f"{where}: no yml names the file (unnamed), so its techniques must be "
+                        f"[{m.group(1)!r}], the technique of its folder, not "
+                        f"{e.get('techniques')!r}")
+    refused = sorted(UNNAMED_REFUSED & set(e))
+    if refused:
+        problems.append(f"{where}: no yml names the file (unnamed), so no yml gives it "
+                        f"{' or '.join(refused)}: remove the key(s) {refused}")
+    yml = e.get("yml")
+    if m and _path_ok(yml) and yml.rsplit("/", 1)[0] != e["path"].rsplit("/", 1)[0]:
+        problems.append(f"{where}: the yml of an unnamed entry must be a yml of the directory "
+                        f"of the file ({e['path'].rsplit('/', 1)[0]}/), not {yml!r}")
 
 
 def lint_sources(doc, repo=REPO):
@@ -259,19 +287,22 @@ def lint_sources(doc, repo=REPO):
             problems.append(f"{where}: not an object")
             continue
         keys = set(e)
-        if not DATASET_KEYS <= keys or keys - DATASET_KEYS - DATASET_OPTIONAL:
-            problems.append(f"{where}: missing key(s) {sorted(DATASET_KEYS - keys)}, unknown "
+        required = DATASET_KEYS - (UNNAMED_REFUSED if "unnamed" in e else set())
+        if not required <= keys or keys - DATASET_KEYS - DATASET_OPTIONAL:
+            problems.append(f"{where}: missing key(s) {sorted(required - keys)}, unknown "
                             f"key(s) {sorted(keys - DATASET_KEYS - DATASET_OPTIONAL)}")
             continue
         where = f"SOURCES.json dataset {e.get('id')!r}"
         _common_entry(where, e, problems, ids, shas)
+        if "unnamed" in e:
+            _unnamed_entry(where, e, problems)
         records = e.get("records")
         if not (isinstance(records, int) and not isinstance(records, bool) and records > 0):
             problems.append(f"{where}: records {records!r} is not a positive integer (the "
                             "number of records that the loader must read)")
         if e.get("format") not in FORMATS:
             problems.append(f"{where}: format {e.get('format')!r} is not one of {FORMATS}")
-        if not _sourcetype_ok(e.get("sourcetype")):
+        if "unnamed" not in e and not _sourcetype_ok(e.get("sourcetype")):
             problems.append(f"{where}: sourcetype must be the text (or the list) that the yml "
                             "gives")
         proc = e.get("procedure")
@@ -302,6 +333,8 @@ def lint_sources(doc, repo=REPO):
             continue
         where = f"SOURCES.json excluded {e.get('id')!r}"
         _common_entry(where, e, problems, ids, shas)
+        if "unnamed" in e:
+            _unnamed_entry(where, e, problems)
         if e.get("product") not in PRODUCTS:
             problems.append(f"{where}: product {e.get('product')!r} is not one of {PRODUCTS}")
         if not _text_ok(e.get("why")):
@@ -719,12 +752,25 @@ def check_procedure(entry, description, sigma=None):
 
 
 def check_yml(entry, data, sigma=None):
-    """The problems of a dataset entry against the bytes of its yml (already hashed)."""
+    """The problems of a dataset entry against the bytes of its yml (already hashed).
+
+    An `unnamed` entry says that no yml names the file, so its yml (a yml of the
+    directory of the file) must not name the path: a file that the yml names has a
+    technique list and a sourcetype there, and its entry must pin them. The check reads
+    the one yml of the entry; that no other yml of the repository names the file is
+    what the owner reviews."""
     try:
         techniques, sourcetype, named, description = yml_facts(data.decode("utf-8"),
                                                                entry["path"])
     except Exception as e:      # noqa: BLE001 (not UTF-8, a YAML error, not a mapping)
         return [f"{entry['id']}: the yml {entry['yml']} cannot be read ({type(e).__name__})"]
+    if "unnamed" in entry:
+        if named:
+            return [f"{entry['id']}: SOURCES.json says that no yml names the file (unnamed); "
+                    f"the yml {entry['yml']} at the commit names the path {entry['path']}. "
+                    "Write the entry without `unnamed`, with the techniques and the "
+                    "sourcetype that the yml gives"]
+        return []
     problems = check_procedure(entry, description, sigma)
     if not named:
         problems.append(f"{entry['id']}: the yml {entry['yml']} at the commit does not name "
