@@ -24,7 +24,10 @@ A detection change is done only when CI shows all of these:
 
 1. **Fires.** The rule matches telemetry produced by its own emulation (the
    atomic's process tree, or a record carrying the emulation's marker), not
-   just any matching event in the log.
+   just any matching event in the log. It also fires on a pinned attack record of
+   each external dataset of its technique and log source
+   (`check_external_records.py --enforce`, the job `external-records`), unless a
+   declaration of `detections/external/expectations.json` says why not.
 2. **Stays quiet.** The rule matches nothing in its controls:
    - Linux (auditd): the no-op baseline, and for each rule a live negative
      control: a wrong-argument mutant, another mutant, or a re-run under an
@@ -143,12 +146,13 @@ python3 detections/check_variants.py --check-doc   # the probe table of detectio
 python3 detections/check_variants.py --write-doc   # after a change to the golden probes of the gate
 
 # External records (splunk/attack_data, pinned by sha256): each rule on the datasets of
-# its technique. CI runs the shadow report: no verdict fails it, a structural fault does.
-# --enforce exits 0 since 2026-11-30: a declaration or a FIRE covers each expected pair (ROADMAP, note for R3).
+# its technique. CI runs --enforce: a MISS without a declaration, a hit on no pinned attack
+# record and a declaration that does not hold fail it, and so does a structural fault.
 python3 detections/check_external_records.py --lint             # offline: SOURCES.json, expectations.json, the syscall table
 python3 detections/check_external_records.py --lint --enforce   # also exit 1 on a stale declaration
 python3 detections/check_external_records.py                    # the report (cache: ~/.cache/det-eng/external)
 python3 detections/check_external_records.py --enforce          # exit 1 on a MISS or a declaration that fails
+python3 detections/check_external_records.py --base-report BASE.json   # exit 1 on a pair that the base report read and this tree does not (CI: sufficiency-ratchet)
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 

@@ -1114,9 +1114,10 @@ On a pull request it runs only when the pull request changes one of its inputs; 
 not a required check.
 
 The `external-records` job of the same workflow runs
-`python3 detections/check_external_records.py --lint` and then the shadow report on
-every pull request, on push to `main` and weekly. A verdict never fails it; a
-structural fault does. It is not a required check (see
+`python3 detections/check_external_records.py --lint` and then the report with
+`--enforce` on every pull request, on push to `main` and weekly. A verdict fails it
+(exit 1), and so does a structural fault or an origin that does not answer (exit 2).
+It is not a required check yet: that is the owner's step (see
 [External records](#external-records-splunkattack_data)).
 
 **Weekly scheduled runs.** Each workflow file with a `schedule:` trigger (the
@@ -2392,7 +2393,18 @@ not expected must fire). Each one holds the digest of the rule
 the dataset changes, the declaration is `STALE` and excuses nothing. `--suggest`
 prints a draft for each `MISS`; its why starts with `TODO`, which the gate refuses.
 
-**Shadow mode.** No verdict fails the run (exit 0). A structural fault exits 2 in
+**Enforced in CI.** The job `external-records` runs `--enforce` (roadmap item R3b).
+On a pull request, the job `sufficiency-ratchet` also runs the gate of the base branch
+and then `--base-report` on the head: a same-technique pair that the base read and
+that the head gives as `NOT READ`, or does not give, is a `NO LONGER READ` row and
+fails that step (exit 1 in each mode). A change of the log source or the product of a
+rule takes its pairs away from the gate, and a `MISS` with them; a human decides such
+a change, as for each failure of that job. An online run also compares each file of
+`excluded` with its pin (sha256 and size; for an `unnamed` entry, its yml must not
+name the file): the gate reads no record of such a file, so this is what shows that
+the entry names a file of the commit.
+
+**Shadow mode** (a run without `--enforce`). No verdict fails the run (exit 0). A structural fault exits 2 in
 every mode: a malformed `SOURCES.json`, `expectations.json` or syscall table, a
 declaration for a rule or a dataset that does not exist, a `HASH MISMATCH` (a cached
 file of other bytes is deleted), a record count that is not the pin, a line that is
@@ -2438,9 +2450,10 @@ of a host has no step limit of its own; the deadline covers it too.
 
 ```bash
 python3 detections/check_external_records.py --lint      # offline: the two files and the syscall table
-python3 detections/check_external_records.py             # the report (shadow)
+python3 detections/check_external_records.py             # the report (shadow: no verdict fails)
 python3 detections/check_external_records.py --enforce   # fail on a MISS or a declaration that fails
 python3 detections/check_external_records.py --rule detections/sigma/T1537/aws_snapshot_or_ami_made_public.yml --explain
+python3 detections/check_external_records.py --base-report BASE.json   # fail on a pair that the base report read and this tree does not
 python3 detections/check_external_records.py --suggest   # draft declarations
 ```
 

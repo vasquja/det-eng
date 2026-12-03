@@ -427,12 +427,21 @@ Note for R3b. Two pull requests, and then a step of the owner.
   `T1485/decommissioned_buckets/cloudtrail` for its two `fire` declarations. With
   them the run gives the same `FIRE` rows as before, and `--enforce` exits 0.
 - **PR-2 (the job is enforced).** The job `external-records` runs `--enforce`. The
-  gate tests run the CI step with no network, where `--enforce` fails on the LICENSE
-  and the syscall table that it cannot compare, so the tests of the shadow step need
-  another form first. In the same pull request: a pair that the base branch read and
-  the head gives as `NOT READ` fails, the online run checks the sha256 and the yml of
-  each `excluded` entry, and item 1 of the definition of done in `AGENTS.md` names the
-  same-technique external records.
+  gate tests run that step with the LICENSE and a syscall table in the cache (they
+  have no network), and their shadow runs are the step without `--enforce`. In the
+  same pull request:
+  - `--base-report`: a same-technique pair that the report of the base branch read
+    and that the head gives as `NOT READ`, or does not give, is `NO LONGER READ`
+    (exit 1). The step is in the job `sufficiency-ratchet`, which fails by design
+    when a human must decide, and not in `external-records`: as a required check it
+    would block a change of a log source that the owner wants.
+  - An online run compares each file of `excluded` with its pin (sha256 and size; the
+    yml of an `unnamed` entry must not name the file).
+  - Item 1 of the definition of done in `AGENTS.md` names the same-technique external
+    records.
+
+  PR-1 merged with #100 (the owner merged the 12 pins with it). The acceptance check
+  of the item needs the ruleset too.
 - **The owner's step.** The job as a required check in the ruleset. With `--enforce`
   an origin that does not answer fails the job (exit 2), so a required check then
   blocks a merge until the origin answers again.
@@ -539,8 +548,7 @@ must not do them. The steps are in [`setup/`](setup/README.md).
 | The identity probe and the gate | `setup/agent-identity.md`, A1 to A5 | Blocks T8 |
 | Labels, the off switch, `null-safety` as a required check | `setup/repository-settings.md`, steps 1 to 5 | |
 | What 100 % coverage means | `setup/README.md`, "Decisions" | Blocks T7 |
-| The pins of the attack records (`attack` in `SOURCES.json`, 12 datasets), proposed in PR-1 of R3b | `detections/external/README.md`, "The pinned attack records"; the note for R3b | Blocks R3b |
-| `external-records` as a required check in the ruleset, after PR-2 of R3b makes the job `--enforce` | The note for R3b | Blocks R3b |
+| `external-records` as a required check in the ruleset (PR-2 of R3b makes the job `--enforce`; an origin that does not answer then blocks a merge) | The note for R3b | Blocks R3b |
 | Cloud sandbox accounts (optional) | `setup/cloud-sandbox.md` | Blocks the rest of R9 |
 
 ## 5. New detections

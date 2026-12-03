@@ -143,7 +143,7 @@ roadmap item R3c; [`../README.md`](../README.md#external-records-splunkattack_da
 A file that no yml names is in scope for the benign view only, with an `unnamed`
 entry (the next section).
 
-**The pinned attack records** (proposed on 2026-11-30 for the owner's review; the pin
+**The pinned attack records** (the owner merged them with #100 on 2026-11-30; the pin
 `4b19e4b6`). Each dataset on which a rule fires has a pin; the `why` of each entry in
 `SOURCES.json` gives the reason in full.
 
@@ -254,8 +254,10 @@ was read from the file at the pinned commit:
 
 A record in the form of `ausearch -i` has a date and a time in the place of the epoch
 time, `) : ` after the serial, and names in the place of the numbers of the mode and
-the owner. The gate reads no excluded file, so it does not check these reasons, nor
-the sha256 and the yml of an excluded entry (roadmap item R3b).
+the owner. The gate reads no record of an excluded file, so it does not check these
+reasons. An online run compares each excluded file with its pin (roadmap item R3b):
+the sha256 and the size, and for an `unnamed` entry that its yml at the commit does
+not name the file. `--enforce` fails when the origin does not give such a file.
 
 **Not pinned.** The other files that no yml names hold no native record of a log
 source of the rules (Sysmon for Linux, OCSF of Amazon Security Lake, GitHub, Splunk
@@ -297,7 +299,7 @@ No pair has a `known-miss` declaration. Of the two pairs of
 federated-credential dataset is a `FIRE` since the change that closed defect C21, and
 the pair on the client-secret dataset has its `n/a` declaration, written after that
 change because a declaration holds the digest of the rule. No `MISS` row is left, so
-`--enforce` exits 0. The job stays in shadow mode until R3b.
+`--enforce` exits 0, and the job `external-records` runs `--enforce` (roadmap item R3b).
 
 A why that starts with `TODO` is refused (`--suggest` prints its drafts so). A
 declaration is `STALE`, and excuses nothing, when the digest of the rule or the
