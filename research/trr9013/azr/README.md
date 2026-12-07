@@ -31,8 +31,8 @@ Log, and, since its commit `fa8880b` (2026-04-07), on an *application*
 So the emulation of the two paths is prior art. The contribution of this report is the
 **application/service-principal FIC detection** on the Entra audit log as a Sigma rule
 that tests the issuer and the owner of the subject, with cases that CI proves, plus a
-companion rule for the managed-identity variant. Vendor rules for the same event are
-named under [Detections](#detections). A search for `federatedIdentityCredentials` in
+companion rule for the managed-identity variant. The vendor and community rules for
+the same event, and the nearest of them, are named under [Detections](#detections). A search for `federatedIdentityCredentials` in
 atomic-red-team found no test. It does not cover the
 client-secret / certificate credential-add variant of T1098.001, which is a separate,
 well-covered activity.
@@ -312,18 +312,37 @@ owner — so the pass proves the rule keys on the issuer and not on the FIC writ
 The sidecar cases prove the subject test: the GitHub issuer with a repository of
 another owner fires, and the same record with the approved owner does not.
 
-Prior art. Detection: Elastic "Entra ID Federated Identity Credential Modified"
-(`498e4094-60e7-11f0-8847-f661ea17fbcd`) and Datadog `def-000-y2u` alert on each
-credential write on "Update application", with no allowlist; Splunk security_content
-`bfa745d4` and the Sentinel hunting query `2a7c50a9` flag each credential write.
-Community Sentinel content tests the owner of the subject: the rule
-`FedCredCreatedForUnknownEntity` of Thomas Naunheim (it joins the repository of the
-subject with the GitHub audit log) and a hunting query of Nicola Suter (a watchlist of
-organisations); these are the nearest existing rules to Strategy 1. SigmaHQ at
-`698f091` had no rule for this credential (read on 2026-11-18). Emulation: Stratus Red
-Team emulates the application-FIC path
-(`entra-id.persistence.backdoor-application-fic`, since commit `fa8880b`, 2026-04-07)
-and the managed-identity path. No Atomic Red Team test for FIC/OIDC was found.
+Prior art (read on 2026-12-07). No rule below has a list of approved issuers.
+
+- **Emulation.** Stratus Red Team emulates the two write paths: the application path
+  (`entra-id.persistence.backdoor-application-fic`, since commit `fa8880b`, 2026-04-07)
+  and the managed-identity path (`azure.persistence.backdoor-managed-identity-fic`).
+  The page of the application technique prints a redacted Entra audit record of the
+  write: "Update application", with the ten PascalCase keys of the credential in
+  `newValue`. A code search for `federatedIdentityCredentials` in atomic-red-team found
+  no test.
+- **Rules that do not test the issuer or the subject.** Datadog `def-000-y2u` fires on
+  "Update application" when `modifiedProperties` contains `FederatedIdentityCredentials`.
+  Splunk security_content `bfa745d4` (version 2) and the Sentinel hunting query
+  `2a7c50a9` read "Update application" and "Update service principal"; the Splunk rule
+  fires when the number of credentials becomes larger, so it does not fire on a repoint
+  (Procedure B). Elastic "Entra ID Federated Identity Credential Modified"
+  (`498e4094-60e7-11f0-8847-f661ea17fbcd`, updated 2026-10-01) fires on "Update
+  application" when a credential is added or when the issuer or the subject of a
+  credential changes; it compares `oldValue` with `newValue` and does not fire on a
+  removal. Each of these fires on a legitimate GitHub Actions credential.
+- **Rules that test the owner of the subject.** Community Sentinel content: the rule
+  `FedCredCreatedForUnknownEntity` of Thomas Naunheim reads only credentials with the
+  GitHub Actions issuer and joins the repository of the subject with the GitHub audit
+  log, and a hunting query of Nicola Suter uses a watchlist of organisations. These are
+  the nearest existing rules to Strategy 1.
+- **SigmaHQ.** At `89d7fbe` (2026-12-06) there is no rule for this credential.
+
+What Strategy 1 adds: one Sigma rule that tests the issuer against an approved host and
+the owner of a GitHub subject against an approved owner, with no second log source, and
+with cases that CI proves. It does not compare `oldValue` with `newValue`, as the
+Elastic rule does, and it does not test that the repository exists, as the rule of
+Naunheim does.
 
 ## References
 
@@ -339,6 +358,12 @@ and the managed-identity path. No Atomic Red Team test for FIC/OIDC was found.
   <https://github.com/elastic/detection-rules/blob/main/rules/integrations/azure/persistence_entra_id_federated_identity_credential_modified.toml>
 - Stratus Red Team, entra-id.persistence.backdoor-application-fic (commit `fa8880b`):
   <https://github.com/DataDog/stratus-red-team/blob/fa8880b/docs/attack-techniques/entra-id/entra-id.persistence.backdoor-application-fic.md>
+- Splunk security_content, Azure AD Federated Identity Credential Added To Service Principal:
+  <https://github.com/splunk/security_content/blob/develop/detections/cloud/azure_ad_federated_identity_credential_added_to_service_principal.yml>
+- Datadog, Federated credential added to Microsoft Entra ID application by user (`def-000-y2u`):
+  <https://docs.datadoghq.com/security/default_rules/def-000-y2u/>
+- Thomas Naunheim, FedCredCreatedForUnknownEntity (Sentinel analytics rule):
+  <https://github.com/Cloud-Architekt/AzureSentinel/blob/main/Detections/GitHub/FedCredCreatedForUnknownEntity.yaml>
 - GitHub, OpenID Connect reference (the issuer, the subject forms, immutable subject claims):
   <https://docs.github.com/en/actions/reference/security/oidc>
 - Stratus Red Team, azure.persistence.backdoor-managed-identity-fic:
