@@ -138,7 +138,7 @@ In the repository, ready to use:
 | [`.github/CODEOWNERS`](../../.github/CODEOWNERS) | Names the owner of each path that is not content. It also names the owner of `docs/setup/`. It blocks nothing until step 8 of `repository-settings.md`. In a fork, replace the user name in it with yours (step 7 of `repository-settings.md`). |
 | [`.github/workflows/agent-identity-probe.yml`](../../.github/workflows/agent-identity-probe.yml) | The test for step 1, and for steps 8 and 9 of `repository-settings.md`. It runs only when you start it. |
 | [`.github/workflows/sandbox-smoke.yml`](../../.github/workflows/sandbox-smoke.yml) | The test for step 4. It runs only when you start it, and each run waits for your approval. It signs in to the cloud and makes one read-only call. |
-| [`docs/setup/ruleset-main.json`](ruleset-main.json) | The ruleset `Main` of the first repository, as read on 2026-11-09. A fork creates its ruleset from it (step 1 of `repository-settings.md`). |
+| [`docs/setup/ruleset-main.json`](ruleset-main.json) | The ruleset `Main` of the first repository, as read on 2026-11-09, with the required check `external-records` (read on 2026-12-16). A fork creates its ruleset from it (step 1 of `repository-settings.md`). |
 
 Not in the repository at this time:
 

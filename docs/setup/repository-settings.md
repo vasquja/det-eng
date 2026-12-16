@@ -200,8 +200,9 @@ A fork has the files of the first repository. It does not have its settings. Thi
 block was not run.
 
 The file [`ruleset-main.json`](ruleset-main.json) is the ruleset `Main` of the
-first repository, as read on 2026-11-09 and not changed on 2026-11-10: no deletion
-and no force push of `main`, squash merge through a pull request, 11 required
+first repository, as read on 2026-11-09 and not changed on 2026-11-10, with the
+required check `external-records` that the owner added (read on 2026-12-16): no
+deletion and no force push of `main`, squash merge through a pull request, 12 required
 checks, 0 approvals, code-owner review off, no bypass. The block creates a ruleset
 only if the repository has none.
 
@@ -225,7 +226,7 @@ and run `gh label delete automerge --repo "${REPO:?}" --yes`.
 
 Notes for a fork:
 
-- The 11 required checks are jobs of the workflows in `.github/workflows/`. Each
+- The 12 required checks are jobs of the workflows in `.github/workflows/`. Each
   pull request waits until they report. They report only when GitHub Actions is on
   in the fork: see "In a fork" in [`agent-identity.md`](agent-identity.md).
 - The number `15368` in the file is the id of the GitHub Actions app. Step 5 prints
