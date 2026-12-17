@@ -739,7 +739,11 @@ class SoftSteps(unittest.TestCase):
 
     RUNS = re.compile(r"python[\d.]*\s+(?:-\S+\s+)*(?:[\"']?\S*(?:detections|\.github/scripts|"
                       r"research/tools)/\S+\.py\b|unittest\b)")
-    SHADOW = [("validate-apiserver-detections.yml", "validate",
+    SHADOW = [("detproof-shadow.yml", "detproof-shadow",
+               "Build the detproof project from this repository"),
+              ("detproof-shadow.yml", "detproof-shadow",
+               "Compare with the gates of this repository"),
+              ("validate-apiserver-detections.yml", "validate",
                "Score the pre-emulation log as a live benign slice (shadow)")]
 
     @classmethod

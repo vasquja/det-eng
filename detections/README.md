@@ -1054,6 +1054,54 @@ table that cannot be used prints one line that names the row and the fault. A
 Linux case prints its kernel-probe result. `--json PATH` writes the same results
 machine-readably for an agent to parse.
 
+## The detproof shadow run
+
+[detproof](https://github.com/vasquja/detproof) is the public harness that holds the
+offline gates of this directory without its content: the cases gate, the sufficiency
+gate, the evidence replay of the cloud fixtures, the benign budget, the regex lint,
+the representation variants and null safety. The workflow
+[`detproof-shadow`](../.github/workflows/detproof-shadow.yml) runs the rules, cases,
+cloud fixtures and benign corpus of this repository through detproof, and compares
+each result with the result of the gate here. It is a shadow: it fails no pull
+request, and the gates of this repository decide.
+
+detproof reads the decisions of a person from a proof sidecar beside each rule
+(`<stem>.proof.yml`). This repository keeps them in registries. So
+[`detproof_view.py`](detproof_view.py) `--out DIR` writes a detproof project to a new
+folder: a copy of each rule, of its cases and of the cloud fixtures, the expanded
+benign corpus, a `detproof.toml`, and for each rule a proof sidecar written from the
+waiver tables of `check_sufficiency.py`, the `MANIFEST` of
+`validate_cloud_detections.py`, `benign/budgets.json` and `variants/expected.json`.
+Nothing of the view is committed, and the registries stay the one source.
+
+```bash
+pip install -r detections/requirements.txt -r detections/requirements-detproof.txt
+python3 detections/detproof_view.py --out /tmp/view
+detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
+python3 detections/detproof_view.py --compare /tmp/detproof.json   # exit 1 on a difference
+```
+
+`--compare` runs the gates of this repository and prints each rule and gate on which
+the two disagree (pass, warn or fail). A disagreement is a finding about detproof or
+about a gate here. Read it, and do not change a rule, a case or a registry to make
+the two agree.
+
+Limits of the shadow run:
+
+- detproof wants an owner on each waiver, on each budget that accepts noise and on
+  each expected difference, and an expiry date on each waiver. The registries hold
+  none, so the view writes `unassigned (generated view)` and the date 2999-12-31.
+  The owners and the dates are a decision of the owner of this repository (ROADMAP,
+  T9 step 2).
+- The comparison is one status for each rule and gate. It does not compare the text
+  of a failure.
+- The checks that need a base branch (the ratchet, the change proof, the scores of
+  the base) and the stale check of `benign/scores.json` are not in the shadow run.
+  The live labs, the external records and the Kubernetes platform checks are not in
+  detproof.
+- detproof is pinned by commit in
+  [`requirements-detproof.txt`](requirements-detproof.txt).
+
 ## Gate tests (the gates test themselves)
 
 The checks in this directory, the validators and the lints decide if a detection
