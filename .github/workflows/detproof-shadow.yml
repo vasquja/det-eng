@@ -1,0 +1,104 @@
+name: detproof-shadow
+
+# A SHADOW run: it reports, and it decides nothing.
+#
+# detproof (https://github.com/vasquja/detproof) is the public harness that holds the
+# offline gates of this repository without its content. This workflow runs the rules,
+# cases, cloud fixtures and benign corpus of this repository through detproof, and
+# compares each result with the result of the gate of this repository:
+#
+#   1. detections/detproof_view.py --out builds a detproof project in a temp folder:
+#      copies of the rules, cases and fixtures, the expanded benign corpus, and for
+#      each rule a proof sidecar written from the registries (the waiver tables of
+#      check_sufficiency.py, the MANIFEST of validate_cloud_detections.py,
+#      detections/benign/budgets.json, detections/variants/expected.json).
+#   2. `detproof check` runs its seven gates on that project (cases, sufficiency,
+#      evidence, benign, regex lint, variants, null safety).
+#   3. detections/detproof_view.py --compare runs the gates of this repository and
+#      prints each rule and gate on which the two disagree.
+#
+# The job has `continue-on-error`, so it fails no pull request: the gates of
+# detection-quality.yml and of the validators decide. A disagreement is a warning on
+# the run and a table in the job summary. It is a finding about detproof or about a
+# gate here: read it, and do not change a rule, a case or a registry to make the two
+# agree.
+#
+# detproof is pinned by commit in detections/requirements-detproof.txt. A new pin is
+# a change of this repository like any other: the run of the pull request shows what
+# the new commit reports.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  detproof-shadow:
+    name: detproof-shadow
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # google-re2 ships wheels up to cp314 (see representation-variants).
+          python-version: '3.14'
+
+      - name: Install requirements and detproof
+        run: |
+          pip install --quiet -r detections/requirements.txt
+          pip install --quiet google-re2==1.1.20251105
+          pip install --quiet -r detections/requirements-detproof.txt
+
+      - name: Build the detproof project from this repository
+        run: python3 detections/detproof_view.py --out "$RUNNER_TEMP/detproof-view"
+
+      - name: Run detproof
+        id: detproof
+        shell: bash
+        run: |
+          # shell: bash enables pipefail, so tee does not mask the exit code.
+          detproof check --config "$RUNNER_TEMP/detproof-view/detproof.toml" \
+            --report-json "$RUNNER_TEMP/detproof.json" | tee "$RUNNER_TEMP/detproof.out"
+
+      - name: Compare with the gates of this repository
+        # Also after a failure of detproof: the report still holds each result.
+        if: always() && hashFiles('detections/detproof_view.py') != ''
+        shell: bash
+        run: |
+          if [ ! -s "$RUNNER_TEMP/detproof.json" ]; then
+            echo "::warning title=detproof-shadow::detproof wrote no report; see the step 'Run detproof'"
+            exit 1
+          fi
+          if ! python3 detections/detproof_view.py --compare "$RUNNER_TEMP/detproof.json" \
+              | tee "$RUNNER_TEMP/compare.out"; then
+            echo "::warning title=detproof-shadow::detproof and the gates of this repository disagree; see the job summary"
+            exit 1
+          fi
+
+      - name: Publish the comparison to the job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### detproof shadow run'
+            echo ''
+            echo 'This job reports only. The gates of this repository decide.'
+            echo ''
+            echo '```'
+            cat "$RUNNER_TEMP/compare.out" 2>/dev/null || echo '(no comparison)'
+            echo '```'
+            echo ''
+            echo '<details><summary>detproof check output (last 60 lines)</summary>'
+            echo ''
+            echo '```'
+            tail -n 60 "$RUNNER_TEMP/detproof.out" 2>/dev/null || echo '(no output captured)'
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"

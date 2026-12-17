@@ -156,6 +156,11 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
+# The detproof shadow run (report only; needs detections/requirements-detproof.txt)
+python3 detections/detproof_view.py --out /tmp/view   # a detproof project from the registries
+detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
+python3 detections/detproof_view.py --compare /tmp/detproof.json   # exit 1 when a result differs
+
 # Kubernetes platforms (offline): audit-policy simulator and provider field mappings.
 # After a Kubernetes rule, case, lab policy or MANIFEST change: --update / --write.
 python3 detections/k8s_policy_coverage.py --check
