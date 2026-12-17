@@ -67,6 +67,10 @@
           {
             "context": "benign-corpus",
             "integration_id": 15368
+          },
+          {
+            "context": "external-records",
+            "integration_id": 15368
           }
         ]
       }
