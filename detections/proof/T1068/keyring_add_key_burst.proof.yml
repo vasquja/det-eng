@@ -1,0 +1,8 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: add_key(2) itself is the keyring-stuffing primitive; the keyring users are filtered
+  digest: c1d0096671aea15afb5a06895b4bb399e006046a57b65cb478abdb6e996be76a
+  owner: '@vasquja'
+  expires: '2027-12-19'

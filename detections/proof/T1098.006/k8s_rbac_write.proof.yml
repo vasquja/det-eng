@@ -1,0 +1,14 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 35
+  mode: enforce
+  why: 'documented noise: generic RBAC-write chokepoint: GitOps reconciles and the aggregation controller.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9004 chokepoint: every RBAC-object grant passes through an RBAC write'
+  digest: 2298ffb181b03dc759985927b5a45d711cde1417342620a9670780fd8eb1c7ce
+  owner: '@vasquja'
+  expires: '2027-12-19'

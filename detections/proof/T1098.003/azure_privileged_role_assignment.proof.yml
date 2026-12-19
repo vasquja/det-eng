@@ -1,0 +1,9 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9036/attack.json
+  benign: ../../cloud/fixtures/trr9036/benign.json
+  marker:
+    value: trr9036-attacker
+    fields:
+    - identity.claims.name

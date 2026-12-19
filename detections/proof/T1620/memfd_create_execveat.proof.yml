@@ -1,0 +1,17 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: execveat(2) of the anonymous file is the fileless execution itself; the memfd_create-then-execveat
+    sequence on one pid within 10s is the whole signal
+  digest: 655e1e5a6b78cfe16bb304363669fef0a4af4c23b937f0283f2161ebbe23da8a
+  base: memfd_exec_execveat
+  owner: '@vasquja'
+  expires: '2027-12-19'
+- check: chokepoint
+  reason: memfd_create(2) is the anonymous in-memory file of fileless execution; the memfd_create-then-execveat
+    sequence on one pid within 10s is the whole signal
+  digest: 655e1e5a6b78cfe16bb304363669fef0a4af4c23b937f0283f2161ebbe23da8a
+  base: memfd_exec_memfd_create
+  owner: '@vasquja'
+  expires: '2027-12-19'

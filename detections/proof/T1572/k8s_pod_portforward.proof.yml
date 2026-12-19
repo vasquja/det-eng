@@ -1,0 +1,14 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 18
+  mode: enforce
+  why: 'documented noise: port-forward to databases and dashboards by operators (both transports).'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9026 chokepoint: the pods/portforward subresource is the tunnel'
+  digest: b3809fdd4a546ec9227d4ee21a639c67d110cf73ed7b965fbc63b6fa95150e2b
+  owner: '@vasquja'
+  expires: '2027-12-19'

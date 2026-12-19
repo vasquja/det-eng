@@ -1,0 +1,9 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 5
+  mode: enforce
+  why: 'documented noise: the Go debugger dlv starts its inferior with PTRACE_TRACEME and is not allowlisted;
+    allowlist it per host.'
+  owner: '@vasquja'
+  expires: '2027-12-19'

@@ -1,0 +1,16 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9017/attack_signin.json
+  benign: ../../cloud/fixtures/trr9017/benign_signin.json
+  marker:
+    value: TRR9017
+    fields:
+    - properties.id
+budget:
+  max_hits: 8
+  mode: enforce
+  why: 'documented noise: az login --use-device-code on a headless VM and a Teams Rooms device, both named
+    in falsepositives.'
+  owner: '@vasquja'
+  expires: '2027-12-19'

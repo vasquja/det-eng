@@ -1,0 +1,16 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 11
+  mode: enforce
+  why: 'documented noise: Service-backed webhooks from installs and self-registering controllers (the
+    URL-webhook grader correctly does not fire).'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9025 chokepoint: creating an admission controller object (a create, or the server-side-apply
+    create that is a patch answered 201; K21)'
+  digest: 00eb9aa313f7fb56185913ee8d658f2e6c09e233130e90b11559df560a8042e3
+  owner: '@vasquja'
+  expires: '2027-12-19'

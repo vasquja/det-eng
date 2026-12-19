@@ -1,0 +1,15 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 11
+  mode: enforce
+  why: 'documented noise: policy engines and PKI/injector controllers reconciling their webhook configs,
+    documented.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9008 chokepoint: any delete/update/patch of an admission control object'
+  digest: b4763cb3de364ecf10d4c72b2406d9a2c55323b79f51bc8ec2eb223d173250b8
+  owner: '@vasquja'
+  expires: '2027-12-19'

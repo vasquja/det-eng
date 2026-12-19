@@ -1,0 +1,8 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: userfaultfd(2) itself is the exploit timing primitive and is rare outside CRIU/QEMU
+  digest: ada55f947b8af992be5f43d7b7961bfd55b1432904c9918840a2b94fa2368c98
+  owner: '@vasquja'
+  expires: '2027-12-19'

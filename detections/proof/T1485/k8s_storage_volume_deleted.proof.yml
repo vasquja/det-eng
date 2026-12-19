@@ -1,0 +1,9 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: 'TRR9028 chokepoint: a delete/deletecollection of a PVC or PV is the storage destruction itself;
+    the storage controllers are filtered by identity'
+  digest: eb9b2c8742f1c4ed8cc5b8106da70df2b8ce18ec28fc2c9ef32d6659ea32a32b
+  owner: '@vasquja'
+  expires: '2027-12-19'

@@ -1,0 +1,17 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9011/attack.json
+  benign: ../../cloud/fixtures/trr9011/benign.json
+  marker:
+    value: trr9011-ssrf-demo-role
+    fields:
+    - userIdentity.sessionContext.sessionIssuer.userName
+    - userIdentity.arn
+budget:
+  max_hits: 14
+  mode: enforce
+  why: 'documented noise: a public-subnet bastion calling from its own auto-assigned public IPv4, named
+    in falsepositives.'
+  owner: '@vasquja'
+  expires: '2027-12-19'

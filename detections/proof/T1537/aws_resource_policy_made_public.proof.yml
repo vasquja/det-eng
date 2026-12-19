@@ -1,0 +1,85 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9019/attack.json
+  benign: ../../cloud/fixtures/trr9019/benign.json
+  marker:
+    value: trr9019
+    fields:
+    - requestParameters.bucketName
+    - requestParameters.functionName
+budget:
+  max_hits: 7
+  mode: enforce
+  why: 'documented noise: Lambda function URL AddPermission grants (principal ''*'', auth type NONE) are
+    intentionally public resources.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+expected_differences:
+- variant: multi
+  source: case
+  name: s3-bucket-policy-public-read
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - public_principal[0].requestParameters.bucketPolicy.Statement
+  reason: LIST_TEXT
+  why: 'The Statement items read each statement by its position in the list text: each pattern starts
+    at the bracket of the list (^\[) and counts the statements before the one that it grades. One element
+    of a multi-valued field is one statement without the bracket, so no pattern matches. A store with
+    such a field must grade each statement alone. The rule as written is for a store that keeps the list
+    as JSON text.'
+  owner: '@vasquja'
+- variant: multi
+  source: case
+  name: s3-public-allow-after-deny
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - public_principal_2[0].requestParameters.bucketPolicy.Statement
+  reason: LIST_TEXT
+  why: 'The Statement items read each statement by its position in the list text: each pattern starts
+    at the bracket of the list (^\[) and counts the statements before the one that it grades. One element
+    of a multi-valued field is one statement without the bracket, so no pattern matches. A store with
+    such a field must grade each statement alone. The rule as written is for a store that keeps the list
+    as JSON text.'
+  owner: '@vasquja'
+- variant: multi
+  source: case
+  name: s3-account-scoped-plus-public-read
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - filter_scoped[0].requestParameters.bucketPolicy.Statement
+  - filter_scoped_bucket_policy_statement.requestParameters.bucketPolicy.Statement
+  - public_principal[0].requestParameters.bucketPolicy.Statement
+  - public_principal_2[0].requestParameters.bucketPolicy.Statement
+  reason: LIST_TEXT
+  why: 'The Statement items read each statement by its position in the list text: each pattern starts
+    at the bracket of the list (^\[) and counts the statements before the one that it grades. One element
+    of a multi-valued field is one statement without the bracket, so no pattern matches. A store with
+    such a field must grade each statement alone. The rule as written is for a store that keeps the list
+    as JSON text.'
+  owner: '@vasquja'
+- variant: multi
+  source: evidence
+  name: detections/cloud/fixtures/trr9019/attack.json
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - public_principal[0].requestParameters.bucketPolicy.Statement
+  reason: LIST_TEXT
+  why: 'The Statement items read each statement by its position in the list text: each pattern starts
+    at the bracket of the list (^\[) and counts the statements before the one that it grades. One element
+    of a multi-valued field is one statement without the bracket, so no pattern matches. A store with
+    such a field must grade each statement alone. The rule as written is for a store that keeps the list
+    as JSON text.'
+  owner: '@vasquja'

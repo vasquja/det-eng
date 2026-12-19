@@ -156,8 +156,12 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
+# The proof sidecars of detproof (detections/proof/): the same as the registries, with owners and dates
+python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a hard gate)
+python3 detections/detproof_view.py --write-proofs   # after a change to a registry; a new entry needs --owner and --expires from a person
+
 # The detproof shadow run (report only; needs detections/requirements-detproof.txt)
-python3 detections/detproof_view.py --out /tmp/view   # a detproof project from the registries
+python3 detections/detproof_view.py --out /tmp/view   # a detproof project of this repository
 detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
 python3 detections/detproof_view.py --compare /tmp/detproof.json   # exit 1 when a result differs
 
@@ -200,4 +204,5 @@ Each validator's details are in [`detections/README.md`](detections/README.md).
   approval cannot exist, so such a pull request waits for the maintainer to merge it
   by hand. Do not add that label yourself. Budgets, corpus slices, check waivers
   and expected differences (`detections/variants/expected.json`) are human decisions
-  too: propose them in the pull request.
+  too: propose them in the pull request. So are the `owner` and the `expires` date of
+  an entry of a proof sidecar (`detections/proof/`).

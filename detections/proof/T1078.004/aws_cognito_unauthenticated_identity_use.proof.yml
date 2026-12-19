@@ -1,0 +1,28 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9016/attack.json
+  benign: ../../cloud/fixtures/trr9016/benign.json
+  marker:
+    value: trr9016
+    fields:
+    - userIdentity.sessionContext.sessionIssuer.userName
+    - requestParameters.roleArn
+budget:
+  max_hits: 39
+  mode: enforce
+  why: 'documented noise: legitimate Cognito guest access (Amplify Analytics/Pinpoint endpoint registration
+    and public-content reads by the pool''s unauthenticated role), named in the rule''s own falsepositives;
+    allowlist intended guest pools.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: naming
+  reason: 'the Cognito console names an identity pool''s guest role Cognito_<pool>Unauth_Role (Amplify:
+    ...-unauthRole); the rule keys on that convention by design and documents a renamed guest role as
+    a miss. The emulation''s pool name is trr9016Pool, so its role is Cognito_trr9016PoolUnauth_Role'
+  digest: 665831c4b77beacc294c500847e49abd330e02ae27a9625a7766ae71e291042c
+  keep:
+  - Unauth
+  owner: '@vasquja'
+  expires: '2027-12-19'
