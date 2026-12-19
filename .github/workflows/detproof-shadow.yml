@@ -9,9 +9,7 @@ name: detproof-shadow
 #
 #   1. detections/detproof_view.py --out builds a detproof project in a temp folder:
 #      copies of the rules, cases and fixtures, the expanded benign corpus, and for
-#      each rule a proof sidecar written from the registries (the waiver tables of
-#      check_sufficiency.py, the MANIFEST of validate_cloud_detections.py,
-#      detections/benign/budgets.json, detections/variants/expected.json).
+#      each rule its committed proof sidecar (detections/proof/).
 #   2. `detproof check` runs its seven gates on that project (cases, sufficiency,
 #      evidence, benign, regex lint, variants, null safety).
 #   3. detections/detproof_view.py --compare runs the gates of this repository and
@@ -22,6 +20,14 @@ name: detproof-shadow
 # the run and a table in the job summary. It is a finding about detproof or about a
 # gate here: read it, and do not change a rule, a case or a registry to make the two
 # agree.
+#
+# The job proof-sidecars is NOT a shadow: it is a hard gate. The proof sidecars of
+# detections/proof hold what the registries hold (the waiver tables of
+# check_sufficiency.py, the MANIFEST of validate_cloud_detections.py,
+# detections/benign/budgets.json, detections/variants/expected.json), with the owner
+# and the date of each decision. While the gates of this repository read the
+# registries, detections/detproof_view.py --check-proofs fails when the two disagree,
+# when an owner or a date is missing, and when a sidecar is there for no rule.
 #
 # detproof is pinned by commit in detections/requirements-detproof.txt. A new pin is
 # a change of this repository like any other: the run of the pull request shows what
@@ -37,6 +43,23 @@ permissions:
   contents: read
 
 jobs:
+  proof-sidecars:
+    name: proof-sidecars
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install requirements
+        run: pip install --quiet -r detections/requirements.txt
+
+      - name: Check the proof sidecars against the registries
+        run: python3 detections/detproof_view.py --check-proofs
+
   detproof-shadow:
     name: detproof-shadow
     runs-on: ubuntu-latest

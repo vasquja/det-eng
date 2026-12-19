@@ -1,0 +1,18 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9015/attack.json
+  benign: ../../cloud/fixtures/trr9015/benign.json
+  marker:
+    value: trr9015-
+    fields:
+    - requestParameters.roleName
+    - requestParameters.policyDocument
+    - userIdentity.arn
+budget:
+  max_hits: 13
+  mode: enforce
+  why: 'documented noise: a tag or any-ref wildcard on one pinned repository (terraform release roles);
+    graded low.'
+  owner: '@vasquja'
+  expires: '2027-12-19'

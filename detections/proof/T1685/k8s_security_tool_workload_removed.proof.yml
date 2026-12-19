@@ -1,0 +1,40 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 15
+  mode: enforce
+  why: 'documented noise: GitOps prunes and a downscaler scaling workloads, documented anchor.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+expected_differences:
+- variant: multi
+  source: case
+  name: anchor-scale-jsonpatch-replace-to-three
+  fault: gain
+  lost: []
+  gained:
+  - - 0
+  items:
+  - filter_scale_jsonpatch_positive.requestObject
+  reason: LIST_TEXT
+  why: 'filter_scale_jsonpatch_positive matches the whole operation list, from its first bracket (^\s*\[)
+    to its last: one operation that sets a count above 0. One element of a multi-valued field is one operation
+    without the brackets, so the filter does not hold and this scale to three fires. A store with such
+    a field must test that the list holds that one operation only. The rule as written is for a store
+    that keeps the list as JSON text.'
+  owner: '@vasquja'
+- variant: multi
+  source: case
+  name: anchor-scale-smp-root-alias-retain-keys-with-count
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - sel_smp_directive[5].requestObject.$deleteFromPrimitiveList/spec.$retainKeys
+  reason: LIST_TEXT
+  why: sel_smp_directive reads $retainKeys with |exists, and the record holds an empty list ([]). An empty
+    list has no value in a multi-valued field, so the field does not exist there and the rule misses the
+    patch. A store with such a field must test the key in the raw request body. The rule as written is
+    for a store that keeps the list as JSON text.
+  owner: '@vasquja'

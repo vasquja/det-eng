@@ -1,0 +1,32 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9018/attack.json
+  benign: ../../cloud/fixtures/trr9018/benign.json
+  marker:
+    value: trr9018
+    fields:
+    - protoPayload.resourceName
+budget:
+  max_hits: 11
+  mode: enforce
+  why: 'documented noise: Google''s documented GitHub WIF onboarding (per-repo attribute.repository principalSets);
+    consider down-ranking subject-scoped members vs whole-pool members.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+expected_differences:
+- variant: sorted
+  source: case
+  name: pool-wide-workload-identity-user-delta-with-condition
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - selection_wif_binding_added.protoPayload.serviceData.policyDelta.bindingDeltas
+  reason: KEY_ORDER
+  why: 'The delta of this record carries an IAM condition object. The pattern reads the parts of one delta
+    object with a skip that cannot pass a closing brace ([^}]*). With sorted keys the condition comes
+    between action and the member and role, so the rule misses the grant. C19 tracks the correction: a
+    skip that can pass one nested object. Not verified against a real record.'
+  owner: '@vasquja'

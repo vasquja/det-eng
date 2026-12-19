@@ -1,0 +1,21 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+evidence:
+- attack: ../../cloud/fixtures/trr9037/attack.json
+  benign: ../../cloud/fixtures/trr9037/benign_chokepoint.json
+  marker:
+    value: trr9037
+    fields:
+    - responseElements.trustAnchor.trustAnchorArn
+    - responseElements.profile.profileArn
+    - requestParameters.name
+    - userIdentity.arn
+waivers:
+- check: chokepoint
+  reason: 'TRR9037 surface chokepoint: every Roles Anywhere certificate-persistence procedure passes through
+    a trust-anchor/profile write (eventName in the write set); the record kind itself is the technique.
+    The graded sibling aws_rolesanywhere_trust_anchor_external_ca.yml carries the discriminating source.sourceType
+    (external CA)'
+  digest: 57c5fbbded866e16f64acd7127b716d37b71357eb0f642dff652a1373b3df88b
+  owner: '@vasquja'
+  expires: '2027-12-19'

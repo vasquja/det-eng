@@ -8,32 +8,43 @@ the same results. It is a SHADOW: the gates of this repository decide, and this 
 decides nothing.
 
 detproof reads the decisions of a person (a waiver, a budget, an expected difference,
-the evidence of a rule) from a proof sidecar beside each rule, `<stem>.proof.yml`. This
-repository keeps them in registries: the tables of check_sufficiency.py, the MANIFEST
-of validate_cloud_detections.py, detections/benign/budgets.json and
-detections/variants/expected.json. `--out DIR` writes a project that detproof can read:
+the evidence of a rule) from a proof sidecar for each rule, `<stem>.proof.yml`. They are
+committed in detections/proof/<T>/<stem>.proof.yml (not beside the rule: each gate of
+this repository reads every `*.yml` of detections/sigma as a rule). A sidecar holds what
+the registries hold (the tables of check_sufficiency.py, the MANIFEST of
+validate_cloud_detections.py, detections/benign/budgets.json and
+detections/variants/expected.json), and two things that the registries do not hold: the
+`owner` of each waiver, of each budget that accepts noise and of each expected
+difference, and the `expires` date of each waiver and each such budget. The owner and
+the dates are decisions of a person (AGENTS.md).
+
+While the gates of this repository read the registries, both must say the same:
+
+    --check-proofs   exit 1 when a sidecar and the registries disagree, when an owner or
+                     a date is missing, or when a sidecar is there for no rule
+    --write-proofs   write the sidecars from the registries. An entry that is there
+                     keeps its owner and its date. A new entry gets --owner and
+                     --expires, which a person names.
+
+`--out DIR` writes a project that detproof can read:
 
     DIR/detproof.toml                           the config
     DIR/detections/sigma/<T>/<stem>.yml         each rule file (a copy)
     DIR/detections/sigma/<T>/<stem>.cases.jsonl its cases (a copy)
-    DIR/detections/sigma/<T>/<stem>.proof.yml   written from the registries
+    DIR/detections/sigma/<T>/<stem>.proof.yml   its committed proof sidecar (a copy)
     DIR/detections/cloud/fixtures/...           the cloud fixtures (a copy)
     DIR/benign/<slice id>.json, .slice.yml      the expanded benign corpus
 
 The paths of the rules are the paths of this repository, so a line of detproof names
 the file that a person opens here.
 
-detproof wants an owner on each waiver, on each budget that accepts noise and on each
-expected difference, and an expiry date on each waiver. The registries of this
-repository hold none. The view writes OWNER and EXPIRES below, which name nobody and
-never expire: a real move to proof sidecars needs a person to name the owners and the
-dates (a human decision, see AGENTS.md).
-
 `--compare REPORT` reads the JSON report of `detproof check --report-json` on the view
 and runs the gates of this repository in this process. It prints each rule and gate on
 which the two disagree (pass, warn or fail), and exits 1 when one disagrees.
 
 Usage:
+    python3 detections/detproof_view.py --check-proofs
+    python3 detections/detproof_view.py --write-proofs --owner @login --expires 2027-12-31
     python3 detections/detproof_view.py --out /tmp/view
     detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
     python3 detections/detproof_view.py --compare /tmp/detproof.json
@@ -45,6 +56,7 @@ import glob
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -66,9 +78,10 @@ FIXTURES = "detections/cloud/fixtures"
 BUDGETS = os.path.join(HERE, "benign", "budgets.json")
 EXPECTED = os.path.join(HERE, "variants", "expected.json")
 
-# The view names nobody and no date: see the docstring.
-OWNER = "unassigned (generated view)"
-EXPIRES = "2999-12-31"
+PROOF = os.path.join(HERE, "proof")
+HEADER = ("# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of "
+          "a person.\n# The rest must say what the registries say: "
+          "python3 detections/detproof_view.py --check-proofs\n")
 
 # How detproof names a table of check_sufficiency.py.
 WAIVER_CHECKS = {"CHOKEPOINT": "chokepoint", "PRESENCE": "presence",
@@ -85,8 +98,8 @@ def rule_keys():
 
 
 def proofs():
-    """{rule key: proof sidecar as a dict} from the registries. A rule with no entry in
-    any registry has no sidecar."""
+    """{rule key: proof sidecar as a dict} from the registries, without an owner and a
+    date. A rule with no entry in any registry has no sidecar."""
     out = {}
 
     def proof(key):
@@ -104,11 +117,9 @@ def proofs():
         budget = {"max_hits": entry["max_hits"], "mode": entry["mode"]}
         if entry.get("why"):
             budget["why"] = entry["why"]
-        if entry["max_hits"] > 0 or entry["mode"] != "enforce":
-            budget["owner"] = OWNER
         proof(key)["budget"] = budget
     for key, why in dict(budgets.get("unscored") or {}).items():
-        proof(key)["budget"] = {"unscored": why, "owner": OWNER}
+        proof(key)["budget"] = {"unscored": why}
 
     for name, table in check_sufficiency.WAIVERS:
         if table and name not in WAIVER_CHECKS:
@@ -116,8 +127,7 @@ def proofs():
                              "detproof has no waiver of that kind: the view cannot hold them")
         for key, waiver in table.items():
             rule, base = check_sufficiency.waiver_rule(key)
-            entry = {"check": WAIVER_CHECKS[name], "owner": OWNER, "reason": waiver.why,
-                     "expires": EXPIRES, "digest": waiver.digest}
+            entry = {"check": WAIVER_CHECKS[name], "reason": waiver.why, "digest": waiver.digest}
             if base:
                 entry["base"] = base
             if getattr(waiver, "keep", None):
@@ -134,8 +144,106 @@ def proofs():
             {"variant": entry["variant"], "source": "case" if entry["source"] == "case"
              else "evidence", "name": name, "fault": entry["fault"], "lost": entry["lost"],
              "gained": entry["gained"], "items": entry["items"], "reason": entry["reason"],
-             "why": entry["why"], "owner": OWNER})
+             "why": entry["why"]})
     return out
+
+
+# ---- the committed sidecars -------------------------------------------------------------
+
+
+def _accepts_noise(budget):
+    return (budget.get("max_hits", 0) > 0 or budget.get("mode", "enforce") != "enforce"
+            or "unscored" in budget)
+
+
+def _decisions(proof):
+    """[(label, entry, needs a date)] for each entry of a sidecar that a person owns."""
+    out = [(f"waiver {w.get('check')}" + (f" base {w['base']}" if w.get("base") else ""), w, True)
+           for w in proof.get("waivers", [])]
+    if "budget" in proof and _accepts_noise(proof["budget"]):
+        out.append(("budget", proof["budget"], True))
+    out += [(f"expected difference {e.get('variant')} {e.get('source')} {e.get('name')}", e, False)
+            for e in proof.get("expected_differences", [])]
+    return out
+
+
+def _facts(proof):
+    """The sidecar without its owners and dates (a deep copy)."""
+    proof = json.loads(json.dumps(proof))
+    for _label, entry, _dated in _decisions(proof):
+        entry.pop("owner", None)
+        entry.pop("expires", None)
+    return proof
+
+
+def proof_path(key):
+    return os.path.join(PROOF, key[:-len(".yml")] + ".proof.yml")
+
+
+def committed():
+    """{rule key: sidecar} of detections/proof."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(PROOF, "*", "*.proof.yml"))):
+        key = os.path.relpath(path, PROOF).replace(os.sep, "/")[:-len(".proof.yml")] + ".yml"
+        with open(path, encoding="utf-8") as fh:
+            out[key] = yaml.safe_load(fh) or {}
+    return out
+
+
+def check_proofs():
+    """The problems of the committed sidecars, as lines."""
+    want, have, keys = proofs(), committed(), set(rule_keys())
+    problems = []
+    for key in sorted(set(want) | set(have)):
+        name = "detections/proof/" + key[:-len(".yml")] + ".proof.yml"
+        if key not in keys:
+            problems.append(f"{name}: no rule file detections/sigma/{key}")
+        elif key not in have:
+            problems.append(f"{name}: the registries hold entries for the rule, and the "
+                            "sidecar is missing")
+        elif key not in want:
+            problems.append(f"{name}: the registries hold no entry for the rule")
+        else:
+            if _facts(have[key]) != want[key]:
+                parts = sorted(k for k in set(want[key]) | set(have[key])
+                               if _facts(have[key]).get(k) != want[key].get(k))
+                problems.append(f"{name}: {', '.join(parts)} and the registries disagree")
+            for label, entry, dated in _decisions(have[key]):
+                missing = [f for f in (("owner", "expires") if dated else ("owner",))
+                           if not entry.get(f)]
+                if missing:
+                    problems.append(f"{name}: {label}: no {' and no '.join(missing)}")
+    return problems
+
+
+def write_proofs(owner, expires):
+    """Write the sidecars from the registries. An entry keeps the owner and the date
+    that its sidecar holds; a new entry gets `owner` and `expires`. Returns (files
+    written, files removed, new entries)."""
+    want, have = proofs(), committed()
+    new = 0
+    for key, proof in want.items():
+        old = {label: entry for label, entry, _ in _decisions(have.get(key, {}))}
+        for label, entry, dated in _decisions(proof):
+            kept = old.get(label, {})
+            if not kept.get("owner") or (dated and not kept.get("expires")):
+                new += 1
+                if not owner or (dated and not expires):
+                    raise SystemExit(f"ERROR {key}: {label} is new: a person names its owner and "
+                                     "its date. Give --owner and --expires")
+            entry["owner"] = kept.get("owner") or owner
+            if dated:
+                entry["expires"] = str(kept.get("expires") or expires)
+    removed = 0
+    for key in set(have) - set(want):
+        os.remove(proof_path(key))
+        removed += 1
+    for key, proof in want.items():
+        os.makedirs(os.path.dirname(proof_path(key)), exist_ok=True)
+        with open(proof_path(key), "w", encoding="utf-8") as fh:
+            fh.write(HEADER)
+            yaml.safe_dump(proof, fh, sort_keys=False, allow_unicode=True, width=100)
+    return len(want), removed, new
 
 
 def _toml(value):
@@ -152,7 +260,6 @@ def config():
         f"surface_fields = {_toml(surface)}",
         f"emulation_names = {_toml(EMULATION_NAMES)}",
         f"environment_constants = {_toml(constants)}",
-        'budget_expiry = "optional"',
         'null_safety_untested = "off"',
         "",
         "[gates]",
@@ -167,11 +274,11 @@ def build(out):
             raise SystemExit(f"ERROR {out} is not empty: give a new folder")
     os.makedirs(out, exist_ok=True)
     keys = rule_keys()
-    found = proofs()
+    found = committed()
     unknown = sorted(set(found) - set(keys))
     if unknown:
-        raise SystemExit("ERROR a registry names a rule file that is not in "
-                         f"detections/sigma: {', '.join(unknown)}")
+        raise SystemExit("ERROR detections/proof holds a sidecar for a rule file that is not "
+                         f"in detections/sigma: {', '.join(unknown)}")
     for key in keys:
         source = os.path.join(SIGMA, key)
         target = os.path.join(out, RULES, key)
@@ -181,10 +288,7 @@ def build(out):
         if os.path.exists(cases):
             shutil.copyfile(cases, target[:-len(".yml")] + ".cases.jsonl")
         if key in found:
-            with open(target[:-len(".yml")] + ".proof.yml", "w", encoding="utf-8") as fh:
-                fh.write("# Written by detections/detproof_view.py from the registries of "
-                         "this repository.\n")
-                yaml.safe_dump(found[key], fh, sort_keys=False, allow_unicode=True, width=100)
+            shutil.copyfile(proof_path(key), target[:-len(".yml")] + ".proof.yml")
     shutil.copytree(cloud.FIX, os.path.join(out, FIXTURES))
     slices = benign_corpus.load_corpus()
     os.makedirs(os.path.join(out, "benign"))
@@ -333,7 +437,32 @@ def main():
     group.add_argument("--out", metavar="DIR", help="write the detproof project to this new folder")
     group.add_argument("--compare", metavar="REPORT",
                        help="compare the JSON report of detproof with the gates of this repository")
+    group.add_argument("--check-proofs", action="store_true",
+                       help="exit 1 when detections/proof and the registries disagree")
+    group.add_argument("--write-proofs", action="store_true",
+                       help="write detections/proof from the registries")
+    ap.add_argument("--owner", help="with --write-proofs: the owner of each new entry")
+    ap.add_argument("--expires", metavar="YYYY-MM-DD",
+                    help="with --write-proofs: the last day of each new waiver and budget")
     args = ap.parse_args()
+    if args.check_proofs:
+        problems = check_proofs()
+        for line in problems:
+            print(f"FAIL  {line}")
+        if problems:
+            print(f"\nFAILED: {len(problems)} problem(s). For a change of a registry, run "
+                  "--write-proofs; a person names the owner and the date of a new entry.")
+            return 1
+        print(f"OK: {len(committed())} proof sidecar(s) say what the registries say, and each "
+              "decision has its owner and its date.")
+        return 0
+    if args.write_proofs:
+        if args.expires and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.expires):
+            ap.error("--expires is a date as YYYY-MM-DD")
+        written, removed, new = write_proofs(args.owner, args.expires)
+        print(f"Wrote {written} proof sidecar(s) to detections/proof ({new} new entries, "
+              f"{removed} sidecar(s) removed).")
+        return 0
     if args.out:
         rules, sidecars, slices = build(os.path.abspath(args.out))
         print(f"Wrote {args.out}: {rules} rule(s), {sidecars} proof sidecar(s), {slices} benign "

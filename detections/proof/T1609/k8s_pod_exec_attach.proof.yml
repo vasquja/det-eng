@@ -1,0 +1,14 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 28
+  mode: enforce
+  why: 'documented noise: interactive debugging by operators.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9002 chokepoint: the pods/exec and pods/attach subresources'
+  digest: efcf8dad25a63e1bbb805b035d9b8dc596b91679261b33cfc83a2c9f685a173b
+  owner: '@vasquja'
+  expires: '2027-12-19'

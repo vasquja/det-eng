@@ -1,0 +1,15 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 12
+  mode: enforce
+  why: 'documented noise: JVM / Python profilers (documented profiler class). Note: auditd comm is the
+    thread name, so a comm allowlist cannot cover JVM-hosted profilers; key on exe.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: perf_event_open(2) itself is the escalation surface; profilers are filtered
+  digest: dd058958fc30b77e80437825eb503a9ff2a8b403c5ed99b19cd4af3d2410f985
+  owner: '@vasquja'
+  expires: '2027-12-19'

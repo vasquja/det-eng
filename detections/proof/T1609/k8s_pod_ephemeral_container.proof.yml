@@ -1,0 +1,16 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 10
+  mode: enforce
+  why: 'documented noise: kubectl debug with an unprivileged ephemeral container. Its committed seed happens
+    to draw few or no kubectl-debug events, so its hits there can sit well below the budget, which covers
+    the reseeds.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9002 strategy 2: a write to pods/ephemeralcontainers is the injection'
+  digest: d8c58a95b41b744af9e82b72eedd279aaee14a101c7423586bc7ce6f809be5c1
+  owner: '@vasquja'
+  expires: '2027-12-19'

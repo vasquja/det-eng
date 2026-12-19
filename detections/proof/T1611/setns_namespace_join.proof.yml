@@ -1,0 +1,8 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: setns(2) itself is the namespace-join primitive; container runtimes are filtered
+  digest: d52e76374c66d0abf7a0af32e0a7e61b4a0616128e0cf2ae673692c36903f68b
+  owner: '@vasquja'
+  expires: '2027-12-19'

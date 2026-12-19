@@ -1,0 +1,24 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 9
+  mode: enforce
+  why: 'documented noise: tenant admin/edit bindings written by GitOps (Argo CD application controller);
+    the aggregation controller''s routine re-aggregation is filtered.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+expected_differences:
+- variant: sorted
+  source: case
+  name: aggregation-controller-writes-impersonate-users-into-admin
+  fault: loss
+  lost:
+  - - 0
+  gained: []
+  items:
+  - sel_agg_beyond_builtin.requestObject.rules
+  reason: KEY_ORDER
+  why: 'The impersonate clause of sel_agg_beyond_builtin needs the keys of each RBAC rule in the order
+    that the API server writes (verbs, apiGroups, resources). With sorted keys the rule misses the grant.
+    K43 tracks the correction: one alternative for each key order.'
+  owner: '@vasquja'

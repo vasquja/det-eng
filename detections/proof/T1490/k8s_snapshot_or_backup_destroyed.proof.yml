@@ -1,0 +1,10 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+waivers:
+- check: chokepoint
+  reason: 'TRR9029 chokepoint: deleting a VolumeSnapshot/VolumeSnapshotContent, deleting a Velero Schedule/BackupStorageLocation,
+    or creating a Velero DeleteBackupRequest is itself the recovery inhibition; the snapshot-controller
+    and the Velero server are filtered'
+  digest: d1ac08254cc145b292d13e58d2da20c520fc5594f1c7ea75e5870db57f1af03c
+  owner: '@vasquja'
+  expires: '2027-12-19'

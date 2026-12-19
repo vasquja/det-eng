@@ -1,0 +1,16 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 12
+  mode: enforce
+  why: 'documented noise: kubeadm control-plane static pods start with config.source file; the documented
+    suppression is name + config.hash per node.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: presence
+  reason: 'TRR9003 chokepoint: the kubelet stamps config.source file/http only on a pod it ran from a
+    node-local or URL manifest (api otherwise)'
+  digest: 571f06abb83e7cf3acce50fde1266a80518d87c4758b8bd135534870b27b1ac3
+  owner: '@vasquja'
+  expires: '2027-12-19'

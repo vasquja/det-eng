@@ -1065,14 +1065,35 @@ cloud fixtures and benign corpus of this repository through detproof, and compar
 each result with the result of the gate here. It is a shadow: it fails no pull
 request, and the gates of this repository decide.
 
-detproof reads the decisions of a person from a proof sidecar beside each rule
-(`<stem>.proof.yml`). This repository keeps them in registries. So
+detproof reads the decisions of a person from a proof sidecar for each rule
+(`<stem>.proof.yml`). They are committed in [`proof/`](proof/), one folder for each
+technique (not beside the rule: each gate here reads every `*.yml` of `sigma/` as a
+rule). A sidecar holds what the registries hold for its rule: the waivers of
+`check_sufficiency.py`, the evidence of the `MANIFEST` of
+`validate_cloud_detections.py`, the budget of `benign/budgets.json` and the expected
+differences of `variants/expected.json`. It also holds two things that the registries
+do not: the `owner` of each waiver, of each budget that accepts noise and of each
+expected difference, and the `expires` date of each waiver and each such budget.
+
+The owner of this repository decided the owner and the dates on 2026-12-19: the owner
+is `@vasquja` (the name of `.github/CODEOWNERS`), and a waiver or a budget holds for
+12 months. detproof warns in the last 14 days before a date and fails the rule after
+it. Before the dates pass, one pull request renews them, and the owner reviews each
+entry there. `proof/` is not content for the merge policy: a change there needs the
+owner.
+
+While the gates of this repository read the registries, the two must say the same.
+The job `proof-sidecars` (a hard gate, in the workflow of the shadow run) runs:
+
+```bash
+python3 detections/detproof_view.py --check-proofs   # exit 1: a sidecar and the registries disagree, an owner or a date is missing, a sidecar for no rule
+python3 detections/detproof_view.py --write-proofs   # after a change to a registry; an entry keeps its owner and date
+python3 detections/detproof_view.py --write-proofs --owner @login --expires YYYY-MM-DD   # a new entry: a person names both
+```
+
 [`detproof_view.py`](detproof_view.py) `--out DIR` writes a detproof project to a new
-folder: a copy of each rule, of its cases and of the cloud fixtures, the expanded
-benign corpus, a `detproof.toml`, and for each rule a proof sidecar written from the
-waiver tables of `check_sufficiency.py`, the `MANIFEST` of
-`validate_cloud_detections.py`, `benign/budgets.json` and `variants/expected.json`.
-Nothing of the view is committed, and the registries stay the one source.
+folder: a copy of each rule, of its cases, of its proof sidecar and of the cloud
+fixtures, the expanded benign corpus, and a `detproof.toml`.
 
 ```bash
 pip install -r detections/requirements.txt -r detections/requirements-detproof.txt
@@ -1088,11 +1109,9 @@ the two agree.
 
 Limits of the shadow run:
 
-- detproof wants an owner on each waiver, on each budget that accepts noise and on
-  each expected difference, and an expiry date on each waiver. The registries hold
-  none, so the view writes `unassigned (generated view)` and the date 2999-12-31.
-  The owners and the dates are a decision of the owner of this repository (ROADMAP,
-  T9 step 2).
+- The gates of this repository do not read `owner` and `expires`. Only detproof
+  judges a date, and its run is a shadow, so an expired waiver fails nothing here
+  until a gate of detproof decides (ROADMAP, T9).
 - The comparison is one status for each rule and gate. It does not compare the text
   of a failure.
 - The checks that need a base branch (the ratchet, the change proof, the scores of

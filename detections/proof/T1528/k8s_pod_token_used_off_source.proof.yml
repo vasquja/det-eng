@@ -1,0 +1,35 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+expected_differences:
+- variant: multi
+  source: case
+  name: in-pod-use-benign
+  fault: gain
+  lost: []
+  gained:
+  - - 0
+  items:
+  - filter_incluster_last_source.sourceIPs
+  reason: LIST_TEXT
+  why: filter_incluster_last_source reads the last address of sourceIPs by the end of the list text ("]$),
+    because a client can set each address but the last. A multi-valued field has no bracket and no last
+    element that an item can name, so the filter does not hold and this in-cluster use fires. A store
+    with such a field needs its own test of the last element. The rule as written is for a store that
+    keeps the list as JSON text.
+  owner: '@vasquja'
+- variant: multi
+  source: case
+  name: xff-prepended-last-incluster
+  fault: gain
+  lost: []
+  gained:
+  - - 0
+  items:
+  - filter_incluster_last_source.sourceIPs
+  reason: LIST_TEXT
+  why: filter_incluster_last_source reads the last address of sourceIPs by the end of the list text ("]$),
+    because a client can set each address but the last. A multi-valued field has no bracket and no last
+    element that an item can name, so the filter does not hold and this in-cluster use fires. A store
+    with such a field needs its own test of the last element. The rule as written is for a store that
+    keeps the list as JSON text.
+  owner: '@vasquja'

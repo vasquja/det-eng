@@ -1,0 +1,16 @@
+# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of a person.
+# The rest must say what the registries say: python3 detections/detproof_view.py --check-proofs
+budget:
+  max_hits: 28
+  mode: enforce
+  why: 'documented noise: GitOps/CI Job and CronJob deployment; the ttl-after-finished and garbage-collector
+    controllers and the namespace-controller teardown are filtered.'
+  owner: '@vasquja'
+  expires: '2027-12-19'
+waivers:
+- check: chokepoint
+  reason: 'TRR9005 chokepoint: every Job/CronJob procedure is a batch/v1 write; the controllers'' own
+    writes are filtered'
+  digest: 87d2ecca2eef5b4b616b01118fc70203930779e9b26b5232f1bee89d195d3382
+  owner: '@vasquja'
+  expires: '2027-12-19'
