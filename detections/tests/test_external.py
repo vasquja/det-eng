@@ -2505,12 +2505,16 @@ class ExternalLoaders(gatelib.GateCase):
          r": line 1: the key 'planted' holds text with a lone surrogate \(it is not UTF-8\)$"),
         ("not_finite", "cloudtrail-json", line_of(ct())[:-2] + b', "planted": 1e999}\n',
          r": line 1: the key 'planted' holds a number that is not finite"),
+        # Lists 100000 deep. The loader refuses the record in one of two places: json
+        # stops at its limit ("nests JSON values"), or json reads all the levels (seen
+        # with CPython 3.15.3 in the gate-tests job) and the flattening of the record
+        # stops ("nests objects").
         ("deep_array", "cloudtrail-json", line_of(ct())[:-2] + b', "planted": '
          + b"[" * 100000 + b"]" * 100000 + b"}\n",
-         ("or read", r": the file nests JSON values too deep to read$")),
+         ("or read", r": (?:the file nests JSON values|line 1 nests objects) too deep to read$")),
         ("deep_array_lines", "cloudtrail-json", line_of(ct()) + line_of(ct())[:-2]
          + b', "planted": ' + b"[" * 100000 + b"]" * 100000 + b"}\n",
-         ("or read", r": line 2 nests JSON values too deep to read$")),
+         ("or read", r": line 2 nests (?:JSON values|objects) too deep to read$")),
         ("deep_object", "cloudtrail-json", line_of(ct())[:-2] + b', "planted": ' + nested(1500)
          + b"}\n", r": line 1 nests objects too deep to read$"),
         # A JSON record that is not one record of the log.
