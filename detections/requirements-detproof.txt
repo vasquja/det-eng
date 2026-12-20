@@ -1,4 +1,4 @@
 # detproof, the public harness (https://github.com/vasquja/detproof), for the shadow run
-# of .github/workflows/detproof-shadow.yml. Pinned by commit: main of 2026-12-17, after
-# its pull request 24. Install after detections/requirements.txt (the same pySigma pins).
-detproof @ git+https://github.com/vasquja/detproof@cb23a09e5e19e44666e747b40f7a8bb6f8fd764a
+# of .github/workflows/detproof-shadow.yml. Pinned by commit: main of 2026-12-20, after
+# its pull request 25 (an expected difference can hold `defect`). Install after detections/requirements.txt (the same pySigma pins).
+detproof @ git+https://github.com/vasquja/detproof@0cdeadc21ab5c0fa148205c2a72b7fde6975014b

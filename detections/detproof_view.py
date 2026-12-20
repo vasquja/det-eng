@@ -20,8 +20,7 @@ The waivers, the budget and the expected differences of a rule have no registry:
 detections/check_sufficiency.py, detections/score_benign.py and
 detections/check_variants.py read them from the sidecar, which is their source
 (roadmap item T9, step 2b). An expected difference can hold `defect`, the entry of
-RULE_DEFECTS.md that tracks it; detproof does not know that key, so `--out` leaves it
-out of the view. One registry is left: the MANIFEST of validate_cloud_detections.py
+RULE_DEFECTS.md that tracks it; detproof prints it and does not judge it. One registry is left: the MANIFEST of validate_cloud_detections.py
 (the evidence of a cloud rule). While the cloud validator reads it, the `evidence` of
 a sidecar must say the same:
 
@@ -270,15 +269,8 @@ def build(out):
         if os.path.exists(cases):
             shutil.copyfile(cases, target[:-len(".yml")] + ".cases.jsonl")
         if key in found:
-            # `defect` of an expected difference names an entry of RULE_DEFECTS.md. It
-            # is a key of this repository (check_variants.py reads it), and detproof
-            # refuses a key that it does not know: the view leaves it out.
-            proof = json.loads(json.dumps(found[key]))
-            for entry in proof.get("expected_differences") or []:
-                if isinstance(entry, dict):
-                    entry.pop("defect", None)
             with open(target[:-len(".yml")] + ".proof.yml", "w", encoding="utf-8") as fh:
-                yaml.safe_dump(proof, fh, sort_keys=False, allow_unicode=True, width=100)
+                yaml.safe_dump(found[key], fh, sort_keys=False, allow_unicode=True, width=100)
     shutil.copytree(cloud.FIX, os.path.join(out, FIXTURES))
     slices = benign_corpus.load_corpus()
     os.makedirs(os.path.join(out, "benign"))

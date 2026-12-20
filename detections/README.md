@@ -1092,8 +1092,7 @@ evidence of the `MANIFEST` of `validate_cloud_detections.py`. It also holds the
 waivers, the budget and the expected differences of the rule, which have no
 registry: `check_sufficiency.py`, `score_benign.py` and `check_variants.py` read
 them from the sidecar (the evidence follows). An expected difference can name its `defect`, the open entry of
-`RULE_DEFECTS.md`; detproof does not know that key, so the view of `--out` leaves it
-out. And it holds two things
+`RULE_DEFECTS.md`; detproof prints that key and does not judge it. And it holds two things
 that the registries do not: the `owner` of each waiver, of each budget that accepts noise and of each
 expected difference, and the `expires` date of each waiver and each such budget.
 
