@@ -12,13 +12,14 @@ the evidence of a rule) from a proof sidecar for each rule, `<stem>.proof.yml`. 
 committed in detections/proof/<T>/<stem>.proof.yml (not beside the rule: each gate of
 this repository reads every `*.yml` of detections/sigma as a rule). A sidecar holds what
 the registries hold (the tables of check_sufficiency.py, the MANIFEST of
-validate_cloud_detections.py, detections/benign/budgets.json and
-detections/variants/expected.json), and two things that the registries do not hold: the
+validate_cloud_detections.py and detections/variants/expected.json), and two things that the registries do not hold: the
 `owner` of each waiver, of each budget that accepts noise and of each expected
 difference, and the `expires` date of each waiver and each such budget. The owner and
 the dates are decisions of a person (AGENTS.md).
 
-While the gates of this repository read the registries, both must say the same:
+The budget of a rule has no registry: detections/score_benign.py reads it from the
+sidecar, which is its source (roadmap item T9, step 2b). For the rest, while the gates
+of this repository read the registries, both must say the same:
 
     --check-proofs   exit 1 when a sidecar and the registries disagree, when an owner or
                      a date is missing, or when a sidecar is there for no rule
@@ -75,7 +76,6 @@ import validate_cloud_detections as cloud  # noqa: E402
 SIGMA = os.path.join(HERE, "sigma")
 RULES = "detections/sigma"
 FIXTURES = "detections/cloud/fixtures"
-BUDGETS = os.path.join(HERE, "benign", "budgets.json")
 EXPECTED = os.path.join(HERE, "variants", "expected.json")
 
 PROOF = os.path.join(HERE, "proof")
@@ -111,15 +111,10 @@ def proofs():
             {"attack": up + attack, "benign": up + benign,
              "marker": {"value": gate.substr, "fields": list(gate.fields)}})
 
-    with open(BUDGETS, encoding="utf-8") as fh:
-        budgets = json.load(fh)
-    for key, entry in budgets["rules"].items():
-        budget = {"max_hits": entry["max_hits"], "mode": entry["mode"]}
-        if entry.get("why"):
-            budget["why"] = entry["why"]
-        proof(key)["budget"] = budget
-    for key, why in dict(budgets.get("unscored") or {}).items():
-        proof(key)["budget"] = {"unscored": why}
+    # A budget has no registry: the sidecar is its source (score_benign.py reads it).
+    for key, sidecar in committed().items():
+        if "budget" in sidecar:
+            proof(key)["budget"] = _facts({"budget": sidecar["budget"]})["budget"]
 
     for name, table in check_sufficiency.WAIVERS:
         if table and name not in WAIVER_CHECKS:

@@ -317,7 +317,7 @@ the gap `se-plain-source-shadow` (`test_sufficiency.py`, class
            "the import guard refuses only sigma.* and compiled modules; the gate then "
            "skips one sidecar, which holds a positive that cannot fire, and passes. On "
            "the planted tree check_sufficiency.py still fails that positive (R3) and "
-           "score_benign.py stops, because budgets.json names the rule that the module "
+           "score_benign.py stops, because a proof sidecar names the rule that the module "
            "hides; and the merge policy needs a human approval for a new .py file. So "
            "the planted change does not pass CI. The gap is that the rule-cases job "
            "passes: it does not judge the sidecar that the module hides.",
@@ -1115,9 +1115,9 @@ that a gate accepts a bad artifact here.
 
 These rejections have no planted artifact and no test:
 
-- `score_benign.py --check --enforce` has three of them: an `unscored` entry of
-  `budgets.json` for a rule that is scored now, an entry of `budgets.json` for
-  a rule that does not exist, and an `unscored` entry without a why.
+- `score_benign.py --check --enforce` has three of them: an `unscored` budget of
+  a proof sidecar for a rule that is scored now, a budget in a sidecar for
+  a rule that does not exist, and an `unscored` budget without a why.
 - The fail-closed errors of `score_benign.py --baseline-scores` and of
   `check_sufficiency.py --baseline`: a base file that is missing, that is not a
   report of the gate, or that holds no rule.

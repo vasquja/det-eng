@@ -47,7 +47,8 @@ A detection change is done only when CI shows all of these:
    or corpus record tells apart from the base rule.
 4. **Stays within its benign budget.** `score_benign.py --check --enforce` passes:
    the rule's hits on the benign corpus (`detections/benign/`) are within its
-   budget (0 for a new rule), and `scores.json` is current.
+   budget (0 for a new rule; the `budget` of its proof sidecar in `detections/proof/`,
+   which has an owner and a date that has not passed), and `scores.json` is current.
 5. **Holds in each representation.** `check_variants.py` passes: the rule gives the
    same hits on its cases and fixtures when a list is JSON text without blanks, with
    sorted keys, or one value for each element, when `LIKE` is case-sensitive, and when
@@ -156,7 +157,8 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
-# The proof sidecars of detproof (detections/proof/): the same as the registries, with owners and dates
+# The proof sidecars of detproof (detections/proof/): the same as the registries, with owners and dates.
+# The budget of a rule is only there: score_benign.py reads it, with its owner and its expires date
 python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a hard gate)
 python3 detections/detproof_view.py --write-proofs   # after a change to a registry; a new entry needs --owner and --expires from a person
 

@@ -79,7 +79,8 @@ name: automerge
 #      as one path), the agent-instruction files (policy for the next agent session;
 #      these exclusions match in any letter case, as a case-insensitive checkout
 #      reads them), detections/requirements.txt, detections/benign/** other than
-#      scores.json (budgets.json, slices/, the live workloads), detections/k8s/**,
+#      scores.json (slices/, the live workloads), detections/proof/** (the budgets,
+#      the waivers and the expected differences of each rule), detections/k8s/**,
 #      detections/audit/**, detections/controls/**, research/tools/**, and any path
 #      this list does not recognise. A PR touching any of them gets auto-merge here
 #      only with an APPROVED review, as that reviewer's latest decision, ON THE EXACT

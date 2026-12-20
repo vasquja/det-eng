@@ -82,7 +82,7 @@ Two live captures are also scored in CI, in shadow mode only. Neither is committ
   scores the capture unsplit, and every hit is annotated as before the split
   existed. This job runs only when its
   own paths change (they include `score_benign.py` and `benign_corpus.py`, but not
-  `budgets.json`), weekly, or by hand. So the `benign-corpus` check in
+  the proof sidecars, which hold the budgets), weekly, or by hand. So the `benign-corpus` check in
   `detection-quality` runs
   [`smoke_live_split.py`](../../.github/scripts/smoke_live_split.py) on every
   change. It scores a constructed capture in which one rule is over its corpus
@@ -170,23 +170,31 @@ actors show *how* a rule is noisy, and the committed snapshot tracks that over t
 
 ## Budgets, shadow mode and enforcement
 
-[`budgets.json`](budgets.json) sets, per rule, how many benign hits are acceptable
-(`max_hits`, optionally `max_rate_per_10k`) and what happens when a rule goes over:
+The `budget` of the proof sidecar of a rule
+([`../proof/<technique>/<stem>.proof.yml`](../proof/), the format of
+[detproof](../README.md)) sets how many benign hits are acceptable (`max_hits`) and
+what happens when the rule goes over:
 
 - **`enforce`**: the overrun fails the `benign-corpus` check.
 - **`shadow`**: the overrun is a CI warning (an annotation on the run), never a
   failure. It is for a rule a human accepts while its corpus is not yet trusted. No
   entry uses it today.
 
-A rule with no entry gets `default`, which is **enforce at 0 hits**: a new rule must
+A rule with no budget gets the default (`DEFAULT` of `score_benign.py`), which is **enforce at 0 hits**: a new rule must
 stay silent on the corpus, or a human approves a budget for it. Every per-rule entry
 must carry a `why` that starts `documented noise:` (a deliberately generic or hunting
 rule, or a falsepositives class the rule names) or `rule defect, tracked in
 detections/RULE_DEFECTS.md <ID>:`, naming an entry of
 [`../RULE_DEFECTS.md`](../RULE_DEFECTS.md). `score_benign.py` fails on any other
 `why`, on a cited ID that the tracker's summary table does not list, on a mode other
-than `enforce` or `shadow`, on an `unscored` entry without a `why`, and on a
-`budgets.json` key that names no rule.
+than `enforce` or `shadow`, on an `unscored` budget without a reason, and on a
+budget in a sidecar that names no rule.
+
+A budget is a decision of a person, so it also names its `owner` and its `expires`
+date, the last day on which it holds. `score_benign.py` fails on a budget without an
+owner or a date, and on a budget whose date has passed: a person renews it (a new
+`expires`), or the rule gets quiet. The owner of this repository holds each budget
+for 12 months; one pull request renews them before the dates pass.
 
 Today every per-rule entry is `enforce`. Its `max_hits` is the most hits the rule
 raised over the committed seed and ten reseeds of every synthetic slice
@@ -210,8 +218,9 @@ budget in the same pull request.
 
 A rule that no slice reads is not scored. A slice reads a rule when it has the
 rule's product and service; category counts only when neither names a service.
-`--check`/`--enforce` fail for an unscored rule unless `budgets.json` lists it under
-`unscored` with the reason, and a stale entry fails too. That stops a rule from
+`--check`/`--enforce` fail for an unscored rule unless the `budget` of its proof
+sidecar is `unscored: <the reason>` (with an owner and a date), and a stale entry
+fails too. That stops a rule from
 leaving scoring by moving to a log source no slice reads. A rule that moves to a log
 source another slice reads stays scored, but its hits can drop to zero, while the
 compiled query, which ignores the log source, still passes the validators. `check_sufficiency.py`
@@ -340,7 +349,7 @@ without a human only when *every* changed path is content:
   any letter case (as are `.github/`, `.claude` and `docs/CODEOWNERS`).
 
 Anything else needs an approving review on the exact head commit. That includes
-`budgets.json`, `slices/`, the live workloads, every `*.py` (the gate scripts,
+the proof sidecars (`detections/proof/`, which hold the budgets), `slices/`, the live workloads, every `*.py` (the gate scripts,
 `sigma_eval.py`, the validators), the workflows, `atomics/` other than Markdown
 (the validator jobs compile, run or `kubectl apply` the atomics in the same job and
 workspace as the validator, the Linux one as root, so an atomic could rewrite its

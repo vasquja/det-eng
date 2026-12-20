@@ -26,7 +26,7 @@ by entry ID (for example `L14`). IDs are not reused: a closed entry's ID stays r
   - *case*: a case in the rule's sidecar `<rule>.cases.jsonl`;
   - *corpus*: a slice of the [benign corpus](benign/README.md), with the hits and
     actors that [`benign/scores.json`](benign/scores.json) records at commit `00216e3`
-    and the rule's `why` in [`benign/budgets.json`](benign/budgets.json). The slices
+    and the `why` of the budget in the rule's [proof sidecar](proof/). The slices
     are synthetic, so a count is a presence indicator, not a production rate;
   - *CI capture*: the `benign-linux-live` job (detection-quality run 38692762582,
     commit `a95a35c`) recorded a real Ubuntu runner workload
@@ -399,7 +399,7 @@ The CI capture also annotated two rules that this tracker does not call defectiv
 fail if the capture were a committed slice) and `T1040/afinet_raw_socket` (5 hits). The
 workload's AF_PACKET users are `tcpdump` (allowlisted) and `arping` (not in
 `sniffer_processes`); its raw-socket user is `mtr` (the documented `mtr-packet` noise
-in budgets.json). Read the run's `linux-benign-capture` artifact before you decide
+of its budget). Read the run's `linux-benign-capture` artifact before you decide
 whether `arping` belongs in the allowlist.
 
 ## Kubernetes (API server audit and CRI)
@@ -2765,7 +2765,7 @@ points here.
    or a reworded `why`, does not.
 3. Run `rule_cases.py`, `check_sufficiency.py`, the rule's validator and
    `score_benign.py --check --enforce`; regenerate `scores.json` with `--update`.
-4. Propose the lower budget (`score_benign.py --reseeds 10`) in `budgets.json`,
+4. Propose the lower budget (`score_benign.py --reseeds 10`) in the rule's proof sidecar,
    which a human approves, and update its `why`.
 5. Delete the entry here (its section and its Summary row) and add a row to
    [Closed entries](#closed-entries); a sidecar `why` may keep the retired ID as a

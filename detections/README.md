@@ -32,8 +32,8 @@ So every rule must pass four kinds of check:
 3. **It stays quiet on ordinary activity.** Every rule that a benign slice can
    read is run over a library of realistic normal activity (admin work, CI jobs,
    Kubernetes controllers, cloud console use) and gets a hit **budget**; a rule
-   that no slice reads is listed, with its reason, under `unscored` in
-   `benign/budgets.json`. Going over the budget fails CI,
+   that no slice reads has an `unscored` budget, with its reason, in its
+   proof sidecar (`proof/`). Going over the budget fails CI,
    and the scores are saved, so any change in a rule's noise shows up in review.
    See [The benign corpus](#the-benign-corpus-false-positive-scores).
 4. **Its failures explain themselves.** When a check fails, it names the
@@ -1070,15 +1070,17 @@ detproof reads the decisions of a person from a proof sidecar for each rule
 technique (not beside the rule: each gate here reads every `*.yml` of `sigma/` as a
 rule). A sidecar holds what the registries hold for its rule: the waivers of
 `check_sufficiency.py`, the evidence of the `MANIFEST` of
-`validate_cloud_detections.py`, the budget of `benign/budgets.json` and the expected
-differences of `variants/expected.json`. It also holds two things that the registries
-do not: the `owner` of each waiver, of each budget that accepts noise and of each
+`validate_cloud_detections.py` and the expected
+differences of `variants/expected.json`. It also holds the budget of the rule, which
+has no registry: `score_benign.py` reads it from the sidecar (the first gate that
+does so; the other registries follow, one gate at a time). And it holds two things
+that the registries do not: the `owner` of each waiver, of each budget that accepts noise and of each
 expected difference, and the `expires` date of each waiver and each such budget.
 
 The owner of this repository decided the owner and the dates on 2026-12-19: the owner
 is `@vasquja` (the name of `.github/CODEOWNERS`), and a waiver or a budget holds for
 12 months. detproof warns in the last 14 days before a date and fails the rule after
-it. Before the dates pass, one pull request renews them, and the owner reviews each
+it, and `score_benign.py` fails on a budget whose date has passed. Before the dates pass, one pull request renews them, and the owner reviews each
 entry there. `proof/` is not content for the merge policy: a change there needs the
 owner.
 
@@ -2558,8 +2560,8 @@ events an earlier dataset gave.
 A row of the view is an item for a human to triage: a false positive class of the
 rule, or attack data of another technique that the rule fires on with reason. It
 never fails a run, also with `--enforce`, and it is never a budget: the gate does not
-read or write `benign/scores.json`, `benign/budgets.json` or any other file of
-`benign/` (`test_external.py` proves both). The view scores only the pinned datasets:
+read or write `benign/scores.json`, a proof sidecar or any other file of
+`benign/` and `proof/` (`test_external.py` proves both). The view scores only the pinned datasets:
 those that a yml names, and the five CloudTrail files that no yml names
 ([`external/README.md`](external/README.md#files-that-no-yml-names)). The run of
 2026-11-29 gave two rows, both on `T1485/decommissioned_buckets/cloudtrail`; the

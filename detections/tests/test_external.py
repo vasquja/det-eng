@@ -1773,8 +1773,10 @@ class ExternalRecords(gatelib.StartedTogether):
             rf"^FIRE      \S+ on {self.id_of('once')} ", re.MULTILINE))
 
     # A run of the report that records each file that it opens (an audit hook), and the
-    # sha256 of the two files of the benign budgets before and after it.
-    BUDGET_FILES = ("detections/benign/scores.json", "detections/benign/budgets.json")
+    # sha256 of two files of the benign budgets before and after it (the snapshot, and
+    # a proof sidecar that holds a budget).
+    BUDGET_FILES = ("detections/benign/scores.json",
+                    "detections/proof/T1014/bpf_prog_load.proof.yml")
     OPENS = ("import contextlib, hashlib, io, os\n"
              "def digest(p):\n"
              "    with open(p, 'rb') as fh:\n"
@@ -1796,8 +1798,8 @@ class ExternalRecords(gatelib.StartedTogether):
 
     def test_benign_view_never_reads_or_writes_a_budget(self):
         """The view is never a budget: a run with hits of the view does not open
-        detections/benign/scores.json or budgets.json (or another file of
-        detections/benign/), and the two files keep their bytes."""
+        detections/benign/scores.json or a proof sidecar (or another file of
+        detections/benign/ or detections/proof/), and the two files keep their bytes."""
         tree = self.tree(*self.PARTS)
         self.with_benign_view(tree)
         got = probe(tree, self.OPENS, [list(self.BUDGET_FILES), tree.out("report.json")])
@@ -1807,7 +1809,9 @@ class ExternalRecords(gatelib.StartedTogether):
         opened = [os.path.realpath(p) for p in got["opened"]]
         # The hook saw the opens of the gate (not vacuous).
         self.assertIn(os.path.realpath(tree.path(SOURCES)), opened)
-        self.assertEqual([p for p in opened if p == benign or p.startswith(benign + os.sep)], [])
+        proof = os.path.realpath(tree.path("detections/proof"))
+        self.assertEqual([p for p in opened if p == benign or p.startswith(benign + os.sep)
+                          or p == proof or p.startswith(proof + os.sep)], [])
         self.assertEqual(got["before"], got["after"])
         for rel in self.BUDGET_FILES:
             self.assertTrue(tree.exists(rel), rel)

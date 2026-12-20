@@ -285,11 +285,13 @@ processes/principals behind them. `detection-quality / benign-corpus` runs
 - `--check` fails if `detections/benign/scores.json` is stale. After an intended
   change, run `python3 detections/score_benign.py --update` and commit the snapshot.
   The false-positive change is then visible in review.
-- `--enforce` fails for an `enforce`-mode rule over its budget in
-  `detections/benign/budgets.json`; shadow-mode overruns are warnings. With either
-  flag, a rule that no slice reads fails unless `budgets.json` lists it under
-  `unscored`, and so does a stale `unscored` entry. Every run fails on a
-  `budgets.json` key that names no rule, on an `unscored` entry without a `why`, and
+- `--enforce` fails for an `enforce`-mode rule over its budget (the `budget` of its
+  proof sidecar, `detections/proof/<technique>/<stem>.proof.yml`); shadow-mode
+  overruns are warnings. With either flag, a rule that no slice reads fails unless
+  its sidecar holds an `unscored` budget, and so does a stale `unscored` budget. Every
+  run fails on a budget for a rule that does not exist, on a budget without an
+  `owner` or with an `expires` date that is missing or has passed, on an `unscored`
+  budget without a reason, and
   on a per-rule entry whose `why` does not start `documented noise:` or `rule defect,
   tracked in detections/RULE_DEFECTS.md <ID>:` (an ID the tracker lists). Every
   per-rule entry is `enforce` today. A budget is the most hits over eleven seeds, so

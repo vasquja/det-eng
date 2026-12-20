@@ -73,7 +73,7 @@ falsepositives:
   - An SRE reading the kubelet pod list with kubectl get --raw
     /api/v1/nodes/<node>/proxy/pods while it debugs a node. Baseline those
     identities by user.username. This is the rule's benign-corpus budget
-    (detections/benign/budgets.json).
+    (detections/proof/T1609/).
   - Container checkpoint for forensics or live migration (the ContainerCheckpoint
     feature). Rare and operator-driven; triage every hit.
 level: medium

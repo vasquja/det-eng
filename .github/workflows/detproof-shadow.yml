@@ -24,8 +24,8 @@ name: detproof-shadow
 # The job proof-sidecars is NOT a shadow: it is a hard gate. The proof sidecars of
 # detections/proof hold what the registries hold (the waiver tables of
 # check_sufficiency.py, the MANIFEST of validate_cloud_detections.py,
-# detections/benign/budgets.json, detections/variants/expected.json), with the owner
-# and the date of each decision. While the gates of this repository read the
+# detections/variants/expected.json), with the owner and the date of each decision.
+# The budget of a rule has no registry: score_benign.py reads it from the sidecar. While the gates of this repository read the
 # registries, detections/detproof_view.py --check-proofs fails when the two disagree,
 # when an owner or a date is missing, and when a sidecar is there for no rule.
 #

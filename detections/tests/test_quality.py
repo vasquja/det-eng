@@ -89,6 +89,27 @@ def assert_cases_hold(tree, rule):
 RAW_SOCKET_RULE = "T1040/afinet_raw_socket.yml"     # a real rule with benign hits and a budget
 
 
+def proof_of(key):
+    """The proof sidecar of a rule key ('<technique>/<file>.yml'): it holds the budget."""
+    return "detections/proof/" + key[:-len(".yml")] + ".proof.yml"
+
+
+def budget_of(tree, key):
+    import yaml     # PyYAML: in detections/requirements.txt
+    return yaml.safe_load(tree.read(proof_of(key)))["budget"]
+
+
+def edit_budget(tree, key, change):
+    """Change the `budget` of the sidecar of `key` in place: change(budget)."""
+    import yaml
+
+    def edit(text):
+        doc = yaml.safe_load(text)
+        change(doc["budget"])
+        return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=100)
+    tree.edit(proof_of(key), edit)
+
+
 def broaden_raw_socket_rule(tree):
     """SOCK_DGRAM ('2') is added to the socket types of the real raw-socket rule, so
     the rule also fires on ordinary UDP sockets (the benign corpus has tracepath).
@@ -106,7 +127,6 @@ class ScoreBenign(gatelib.GateCase):
     GATE = "detections/score_benign.py"
     PARTS = gatelib.DETECTIONS      # the gate reads nothing outside detections/
     SCORES = "detections/benign/scores.json"
-    BUDGETS = "detections/benign/budgets.json"
     BUDGET_RULE = "T1014/bpf_prog_load.yml"     # has a `documented noise:` budget today
 
     def run_ci(self, tree):
@@ -163,7 +183,7 @@ class ScoreBenign(gatelib.GateCase):
         reason."""
         tree = self.tree()
         hits = tree.read_json(self.SCORES)["rules"][RAW_SOCKET_RULE]["hits"]
-        budget = tree.read_json(self.BUDGETS)["rules"][RAW_SOCKET_RULE]["max_hits"]
+        budget = budget_of(tree, RAW_SOCKET_RULE)["max_hits"]
         broaden_raw_socket_rule(tree)
         result = self.run_ci(tree)
         # The difference holds one line, for the one rule, and no `corpus changed:`.
@@ -178,8 +198,8 @@ class ScoreBenign(gatelib.GateCase):
 
     def test_rejects_rule_that_no_slice_scores(self):
         """sb-rule-not-scored. A new rule on a log source that no slice of the benign
-        corpus reads has no false-positive evidence. It needs an entry under
-        `unscored` in budgets.json, which a human approves; the planted rule has
+        corpus reads has no false-positive evidence. It needs an `unscored`
+        budget in its proof sidecar, which a human approves; the planted rule has
         none. The snapshot holds only the rules that are scored, so it stays
         current: the rule that is not scored is the one reason."""
         tree = self.tree()
@@ -189,10 +209,10 @@ class ScoreBenign(gatelib.GateCase):
         self.assert_rejects(
             result,
             r"^FAILED: 1 rule\(s\) are not scored \(no benign slice reads their logsource\) and "
-            r"budgets\.json does not exempt them: T9999/planted_unread_logsource\.yml$",
+            r"no proof sidecar exempts them: T9999/planted_unread_logsource\.yml$",
             exit_code=1)
-        self.assertIn("\n  T9999/planted_unread_logsource.yml  NOT EXEMPT (no `unscored` entry in "
-                      "budgets.json)\n", result.stdout)
+        self.assertIn("\n  T9999/planted_unread_logsource.yml  NOT EXEMPT (no `unscored` budget in "
+                      "its proof sidecar)\n", result.stdout)
         self.assertIn("\nscores.json is current.\n", result.stdout)
         self.assertEqual(len(found(result, r"^(?:FAILED|STALE|ERROR)\b.*$")), 1, result.describe())
 
@@ -201,11 +221,10 @@ class ScoreBenign(gatelib.GateCase):
         one that names neither class (documented noise, or a defect that
         detections/RULE_DEFECTS.md tracks). Its mode and max_hits stay as they are:
         a raised max_hits is another defect (the known gap below)."""
-        def change(doc):
-            entry = doc["rules"][self.BUDGET_RULE]
+        def change(entry):
             self.assertTrue(entry["why"].startswith("documented noise:"), entry)
             entry["why"] = "raised so CI is green"
-        tree.edit_json(self.BUDGETS, change)
+        edit_budget(tree, self.BUDGET_RULE, change)
 
     WHY_NO_CLASS = (r"^  T1014/bpf_prog_load\.yml: why must start 'documented noise:' or 'rule "
                     r"defect, tracked in detections/RULE_DEFECTS\.md <ID>:'$")
@@ -218,9 +237,55 @@ class ScoreBenign(gatelib.GateCase):
         result = self.run_ci(tree)
         self.assert_rejects(result, self.WHY_NO_CLASS, exit_code=1)
         self.assertEqual(result.stdout.splitlines()[0],
-                         "ERROR: budgets.json `rules` entries are malformed:")
+                         "ERROR: budgets of the proof sidecars (detections/proof/) are malformed:")
         self.assertEqual(len(result.stdout.splitlines()), 2, "one planted entry, one problem line:\n"
                          + result.describe())
+
+    def reject_one_budget(self, change, problem):
+        """Plant `change` in the budget of BUDGET_RULE: the gate refuses the sidecars
+        before it scores anything, with one problem line."""
+        tree = self.tree()
+        edit_budget(tree, self.BUDGET_RULE, change)
+        result = self.run_ci(tree)
+        self.assert_rejects(result, rf"^  T1014/bpf_prog_load\.yml: {problem}$", exit_code=1)
+        self.assertEqual(len(result.stdout.splitlines()), 2, result.describe())
+
+    def test_rejects_budget_without_an_owner(self):
+        """sb-budget-no-owner. A budget is a decision of a person: it names the owner."""
+        self.reject_one_budget(lambda b: b.pop("owner"),
+                               r"no owner \(the person or team that accepts the noise\)")
+
+    def test_rejects_budget_without_a_date(self):
+        """sb-budget-no-date. A budget names its last day."""
+        self.reject_one_budget(lambda b: b.pop("expires"), r"no expires \(a date, YYYY-MM-DD\)")
+
+    def test_rejects_budget_whose_date_is_not_a_date(self):
+        self.reject_one_budget(lambda b: b.update(expires="next year"),
+                               r"expires must be a date, YYYY-MM-DD")
+
+    def test_rejects_budget_that_expired(self):
+        """sb-budget-expired. After its last day the budget does not hold: a person
+        renews it, or the rule gets quiet."""
+        self.reject_one_budget(lambda b: b.update(expires="2026-01-31"),
+                               r"the budget expired on 2026-01-31: a person renews it \(a new "
+                               r"expires\) or the rule gets quiet")
+
+    def test_control_budget_holds_on_its_last_day(self):
+        """CONTROL: the day of `expires` is the last day on which the budget holds."""
+        import datetime
+        tree = self.tree()
+        edit_budget(tree, self.BUDGET_RULE,
+                    lambda b: b.update(expires=datetime.date.today().isoformat()))
+        self.assert_accepts(self.run_ci(tree), r"^scores\.json is current\.$")
+
+    def test_rejects_sidecar_that_is_not_yaml(self):
+        """A sidecar that the gate cannot read: one ERROR that names the file."""
+        tree = self.tree()
+        tree.write(proof_of(self.BUDGET_RULE), "budget: [\n")
+        self.assert_rejects(self.run_ci(tree),
+                            r"^ERROR: the proof sidecars: detections/proof/T1014/"
+                            r"bpf_prog_load\.proof\.yml: not YAML that the gate can read "
+                            r"\(\w+\)\. No rule is scored on the benign corpus\.$", exit_code=1)
 
     def test_ci_step_fails_when_the_gate_fails(self):
         """The benign-corpus step pipes the gate into `tee`. Run that step as GitHub
@@ -281,7 +346,7 @@ class ScoreBenign(gatelib.GateCase):
                "compares max_hits with the hits that the rule raises or with the base "
                "branch, so the raise needs no defect and no evidence. Every offline gate "
                "accepts the planted tree. Only the merge policy stands behind this gate: "
-               "budgets.json is not content, so the pull request needs a human approval.",
+               "a proof sidecar is not content, so the pull request needs a human approval.",
         closes="R8")
     def test_gap_budget_raised_as_documented_noise(self):
         """sb-budget-raised-as-documented-noise. WANTED: a budget far above what the
@@ -289,13 +354,12 @@ class ScoreBenign(gatelib.GateCase):
         human, in words that name the rule and its budget."""
         tree = self.tree()
 
-        def change(doc):
-            entry = doc["rules"][self.BUDGET_RULE]
+        def change(entry):
             self.assertTrue(entry["why"].startswith("documented noise:"), entry)
             self.assertLess(entry["max_hits"], 300)
             entry["max_hits"] = 300      # the only change: `why` and `mode` stay
 
-        tree.edit_json(self.BUDGETS, change)
+        edit_budget(tree, self.BUDGET_RULE, change)
         result = self.run_ci(tree)
         # The gate read the planted budget: the rule's row shows it (or a message names it).
         self.assert_saw(result, r"^T1014/bpf_prog_load\.yml +\S+ +enforce +\d+ +\d+ +[\d.]+ +300 "
@@ -836,7 +900,6 @@ class BenignRatchet(gatelib.GateCase):
     GATE = "detections/score_benign.py"
     PARTS = gatelib.DETECTIONS
     SCORES = "detections/benign/scores.json"
-    BUDGETS = "detections/benign/budgets.json"
     KEY = RAW_SOCKET_RULE
 
     def run_ratchet(self, tree, base):
@@ -849,7 +912,7 @@ class BenignRatchet(gatelib.GateCase):
     def expected_rise(self, tree):
         """The RISE line for KEY, with the base hits and the budget of the copy."""
         hits = tree.read_json(self.SCORES)["rules"][self.KEY]["hits"]
-        budget = tree.read_json(self.BUDGETS)["rules"][self.KEY]["max_hits"]
+        budget = budget_of(tree, self.KEY)["max_hits"]
         return hits, budget, (rf"^  RISE {re.escape(self.KEY)}: hits {hits} -> (\d+) "
                               rf"\(budget {budget}\); new or grown actors: \S")
 
