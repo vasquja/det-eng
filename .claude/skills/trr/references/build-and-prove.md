@@ -85,7 +85,7 @@ false. List a rule's atoms with `python3 detections/rule_cases.py --atoms <rule>
 Cloud rules may instead get their near-misses from their hard benign fixture, and
 some older cloud rules have no sidecar yet. The gate grades fixture records the same
 way. A rule with one positive item and no filter cannot have a near-miss at all
-(`PRESENCE`, below), and a rule with one selection item can have only filtered and
+(a `presence` waiver, below), and a rule with one selection item can have only filtered and
 benign negatives.
 
 Model every event on the telemetry the pipeline really produces: a syscall that
@@ -152,7 +152,7 @@ occur proves nothing.
 **What the gate rejects** (each fails `check-sufficiency`):
 
 - A rule with no registered positive in any validator `MANIFEST`. A documented
-  telemetry gap goes in `COMPILE_ONLY` with a reason (human-approved) and still needs
+  telemetry gap gets a `compile_only` waiver with a reason (human-approved) and still needs
   a sidecar positive. A registered rule must also declare the log source its
   validator proves it on (`linux/auditd`, `kubernetes/audit` or `kubernetes/cri`,
   `linux/file_event` for a `file` entry, the cloud provider): the benign corpus scores
@@ -175,7 +175,7 @@ occur proves nothing.
   letters, 3 to 8 longer). The rule must still fire after both, so it may key on
   neither the name nor its shape. A rule that names an emulation literally, has no
   positive unit, or has no unit that carries an identity (the test renamed nothing;
-  a `COMPILE_ONLY` rule is excused) fails too. A
+  a rule with a `compile_only` waiver is excused) fails too. A
   cloud rule's validator gate must be a `marker(...)` on a name only the emulation
   uses (`trr90NN-...`), never on a string the rule itself matches. A gate of
   `Unauth` on a rule that keys on Cognito's `...Unauth_Role` naming proved
@@ -189,21 +189,24 @@ occur proves nothing.
   `sigma.*` or a compiled module (`.pyc`, `.so`) directly in `detections/`, which
   would replace pySigma, PyYAML or a standard-library module in every gate.
 
-Four human-approved waiver tables exist in `check_sufficiency.py`. Never add an
-entry yourself; propose it in the PR with the reason. Each entry carries the digest of
-the rule content a human approved (its `name`, `id`, `logsource`, `detection` and
-`correlation`), so editing any of those in a waived rule fails the gate until a human
-re-approves the new digest, which the gate prints (`level`, `status`, `description`
-and tags are not covered):
+A human-approved waiver is an entry of `waivers` in the proof sidecar of the rule
+(`detections/proof/<ATT&CK-ID>/<stem>.proof.yml`), with its `check`, `reason`,
+`digest`, `owner` and `expires` date. Never add an entry yourself, and never choose
+an owner or a date; propose the waiver in the PR with the reason. Each entry carries
+the digest of the rule content a human approved (its `name`, `id`, `logsource`,
+`detection` and `correlation`), so editing any of those in a waived rule fails the
+gate until a human re-approves the new digest, which the gate prints (`level`,
+`status`, `description` and tags are not covered). A waiver whose date has passed
+fails the run. The four values of `check`:
 
-- `COMPILE_ONLY` (R1): CI collects no telemetry for the rule; it still needs a
+- `compile_only` (R1): CI collects no telemetry for the rule; it still needs a
   sidecar positive.
-- `CHOKEPOINT` (R2): the record kind itself is the technique, so every positive item
-  is a surface field (key `<rule> base:<name>` for one base of a correlation).
-- `PRESENCE` (R2): one positive item, no filter. No negative can be one flip away, so
+- `chokepoint` (R2): the record kind itself is the technique, so every positive item
+  is a surface field (`base: <name>` for one base of a correlation).
+- `presence` (R2): one positive item, no filter. No negative can be one flip away, so
   the positive and the benign-corpus budget are the proof.
-- `PLATFORM_NAMING` (R4): the rule keys on a platform naming template that follows
-  the emulation's name; the rename keeps the named substrings.
+- `naming` (R4): the rule keys on a platform naming template that follows
+  the emulation's name; the rename keeps the substrings of `keep`.
 
 Correlation atoms (`base:<name>`, `group-by`, `timespan`, `order`, `threshold`) are
 verified by construction: the grader repairs the named atom (unifies the pid,

@@ -30,7 +30,7 @@ name: detection-quality
 #                      near-miss or filtered negative (a near-miss shares the
 #                      chokepoint and fails one required argument, for a correlation
 #                      an argument of each base), unless a human waived that for a
-#                      one-item presence rule (PRESENCE in check_sufficiency.py, which
+#                      one-item presence rule (a `presence` waiver in its proof sidecar, which
 #                      then only warns); and no rule may key on an emulation marker
 #                      (detections/check_sufficiency.py). Hard gate.
 #   sufficiency-ratchet  PULL REQUESTS ONLY. Four comparisons with the base branch,

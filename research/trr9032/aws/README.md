@@ -294,7 +294,7 @@ because CloudTrail writes `errorCode` only on an error. This covers Procedures A
 fires on **any** access-entry write (`CreateAccessEntry`, `UpdateAccessEntry`,
 `DeleteAccessEntry`, `AssociateAccessPolicy`, `DisassociateAccessPolicy`). It is
 pure-surface — it keys only on the record kind — so it carries a human-approved
-`CHOKEPOINT` waiver in [`detections/check_sufficiency.py`](../../../detections/check_sufficiency.py)
+`chokepoint` waiver in its [proof sidecar](../../../detections/proof/)
 and must be baselined by the IAM principals that manage access entries. It covers
 Procedure C and backstops A, B and D (except the forms in the gaps).
 
