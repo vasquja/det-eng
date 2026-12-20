@@ -60,14 +60,14 @@ class ProofSidecars(gatelib.GateCase):
         self.assert_rejects(self.check(tree),
                             rf"^FAIL  {SETNS}: waivers and the registries disagree$")
 
-    def test_rejects_budget_raised_in_the_registry_only(self):
+    def test_control_budget_has_no_registry(self):
+        """CONTROL: the sidecar is the source of a budget (score_benign.py reads it), so
+        a changed budget is not a disagreement. The benign gate judges the budget."""
         tree = self.tree()
-
-        def raise_budget(doc):
-            doc["rules"][PUBLIC_KEY]["max_hits"] += 100
-        tree.edit_json("detections/benign/budgets.json", raise_budget)
-        self.assert_rejects(self.check(tree),
-                            rf"^FAIL  {PUBLIC}: budget and the registries disagree$")
+        text = tree.read(PUBLIC)
+        line = next(x for x in text.splitlines() if x.startswith("  max_hits: "))
+        tree.replace(PUBLIC, line + "\n", "  max_hits: 999\n")
+        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\) ")
 
     def test_rejects_expected_difference_removed_from_the_registry_only(self):
         tree = self.tree()

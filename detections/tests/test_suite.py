@@ -1006,7 +1006,7 @@ class ValidatorSelection(gatelib.GateCase):
     detections/k8s/ in validate-k8s-detections.yml, which is wider than what the job
     reads (a wider list only runs the validator more often). Two examples of what a
     job reads and rule 4 does not see: the files that score_benign.py reads in the
-    soft shadow step of validate-apiserver (detections/benign/budgets.json, the
+    soft shadow step of validate-apiserver (the proof sidecars of detections/proof/, the
     corpus slices, detections/RULE_DEFECTS.md and the rule files outside the lists;
     the step is in SoftSteps.SHADOW and cannot change the verdict of the job), and
     the entries of detections/ and detections/sigma/ that the import guard of

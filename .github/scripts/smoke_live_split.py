@@ -31,7 +31,7 @@ annotations are printed) and asserts:
   * an invalid split point (an offset minute over 59, no zone, out of range in
     UTC) exits 2.
 
-The budget is read from detections/benign/budgets.json at run time, so a new
+The budget is read from the proof sidecar of the rule (detections/proof/) at run time, so a new
 budget needs no edit here. Each run also scores the committed corpus, so it can
 print the corpus annotation of a shadow-mode rule over its budget ("... on the
 benign corpus (budget B, shadow mode)"). That annotation does not come from the
@@ -54,15 +54,15 @@ from datetime import datetime, timedelta, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-RULE = "T1098.006/k8s_rbac_write.yml"  # any RoleBinding write; budget from budgets.json
-budgets = json.load(open(os.path.join(REPO, "detections", "benign", "budgets.json"),
-                         encoding="utf-8"))
+RULE = "T1098.006/k8s_rbac_write.yml"  # any RoleBinding write; budget from its proof sidecar
+sys.path.insert(0, os.path.join(REPO, "detections"))
+import score_benign  # noqa: E402
+
+default, budgets, _unscored = score_benign.load_budgets()
 
 
 def cap_of(key):  # the rule's corpus budget, as score_benign.py reads it
-    b = dict(budgets["default"])
-    b.update(budgets["rules"].get(key, {}))
-    return b.get("max_hits", 0)
+    return score_benign.budget_for(key, default, budgets).get("max_hits", 0)
 
 
 cap = cap_of(RULE)

@@ -19,11 +19,14 @@ SQLite backend, and reports for each rule:
                    the Azure / GCP caller or principal fields)
   slices           which slices they came from
 
-Budgets (detections/benign/budgets.json) set, per rule, how many benign hits are
-acceptable and whether going over is a warning (mode "shadow") or a failure
-(mode "enforce", with --enforce). budgets.json's `default` (enforce at 0 hits)
-applies to a rule with no entry; shadow at 0 is only the fallback when the file
-names no default. Every per-rule entry is "enforce" today, so a rule whose hits
+Budgets set, per rule, how many benign hits are acceptable and whether going over
+is a warning (mode "shadow") or a failure (mode "enforce", with --enforce). The
+budget of a rule is the `budget` of its proof sidecar
+(detections/proof/<technique>/<stem>.proof.yml, the format of detproof): mode,
+max_hits, why, and the two decisions of a person, `owner` and `expires` (the last
+day on which the budget holds; after it the gate refuses the entry until a person
+renews it). DEFAULT (enforce at 0 hits) applies to a rule with no budget.
+Every per-rule entry is "enforce" today, so a rule whose hits
 on the committed corpus exceed its budget fails CI; "shadow" is for a rule a human
 accepts while its corpus is not yet trusted. A budget leaves headroom above
 today's hits (see max_hits below), so a rise inside it passes --enforce. On a
@@ -42,8 +45,8 @@ version bump of a slice trips the budget. Every entry's `why` starts
 A rule is scored against every slice whose product and service match its own
 logsource (category counts only when neither side names a service), so adding a
 `category:` to a rule cannot move it out of scoring. A rule that no slice reads
-is "not scored": --check and --enforce fail unless budgets.json lists it under
-`unscored` with the reason, because leaving the false-positive layer is a human
+is "not scored": --check and --enforce fail unless the `budget` of its proof
+sidecar is `unscored: <the reason>` (with an owner and a date), because leaving the false-positive layer is a human
 decision like a budget.
 
 The committed snapshot (detections/benign/scores.json) records every rule's
@@ -89,16 +92,20 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import yaml  # noqa: E402
+
 import benign_corpus  # noqa: E402
 import sigma_eval  # noqa: E402
 import sigma_explain  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIGMA = os.path.join(REPO, "detections", "sigma")
-BUDGETS = os.path.join(benign_corpus.ROOT, "budgets.json")
+PROOF = os.path.join(REPO, "detections", "proof")
+# The budget of a rule whose proof sidecar holds none: silent on the benign corpus.
+DEFAULT = {"mode": "enforce", "max_hits": 0}
 DEFECTS = os.path.join(REPO, "detections", "RULE_DEFECTS.md")
 SNAPSHOT = os.path.join(benign_corpus.ROOT, "scores.json")
 TOP_ACTORS = 10
@@ -168,19 +175,74 @@ def load_rules(paths=None):
 
 
 def load_budgets():
-    with open(BUDGETS, encoding="utf-8") as fh:
-        doc = json.load(fh)
-    default = doc.get("default", {"mode": "shadow", "max_hits": 0})
-    return default, doc.get("rules", {}), doc.get("unscored", {})
+    """(DEFAULT, {rule key: budget}, {rule key: the `unscored` budget}) from the
+    `budget` of each proof sidecar. ValueError: a sidecar that is not a YAML mapping."""
+    budgets, exempt = {}, {}
+    for path in sorted(glob.glob(os.path.join(PROOF, "*", "*.proof.yml"))):
+        rel = os.path.relpath(path, PROOF).replace(os.sep, "/")
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            raise ValueError(f"detections/proof/{rel}: not YAML that the gate can read "
+                             f"({type(exc).__name__})") from None
+        if doc is None:
+            continue
+        if not isinstance(doc, dict):
+            raise ValueError(f"detections/proof/{rel}: the sidecar is not a mapping")
+        if "budget" not in doc:
+            continue
+        key = rel[:-len(".proof.yml")] + ".yml"
+        budget = doc["budget"]
+        if isinstance(budget, dict) and "unscored" in budget:
+            exempt[key] = budget
+        else:
+            budgets[key] = budget
+    return dict(DEFAULT), budgets, exempt
+
+
+def _decision_problems(key, b, today):
+    """A budget is a decision of a person: it names its owner and its last day."""
+    problems = []
+    owner = b.get("owner")
+    if not isinstance(owner, str) or not owner.strip():
+        problems.append(f"{key}: no owner (the person or team that accepts the noise)")
+    expires = b.get("expires")
+    if isinstance(expires, datetime) or not isinstance(expires, (str, date)):
+        problems.append(f"{key}: no expires (a date, YYYY-MM-DD)")
+        return problems
+    try:
+        last = expires if isinstance(expires, date) else date.fromisoformat(expires)
+    except ValueError:
+        problems.append(f"{key}: expires must be a date, YYYY-MM-DD")
+        return problems
+    if last < today:
+        problems.append(f"{key}: the budget expired on {last.isoformat()}: a person renews "
+                        "it (a new expires) or the rule gets quiet")
+    return problems
+
+
+def exempt_problems(exempt, today=None):
+    """Each `unscored` budget: a reason, an owner and a date that has not passed."""
+    today = today or date.today()
+    problems = []
+    for key, b in sorted(exempt.items()):
+        why = b.get("unscored")
+        if not isinstance(why, str) or not why.strip():
+            problems.append(f"{key}: unscored needs a why (a non-empty string)")
+        problems += _decision_problems(key, b, today)
+    return problems
 
 
 _DEFECT_WHY = re.compile(r"rule defect, tracked in detections/RULE_DEFECTS\.md ([A-Z]\d+):")
 
 
-def budget_problems(budgets):
-    """Each per-rule entry: a known mode, an integer max_hits, and a why that names
+def budget_problems(budgets, today=None):
+    """Each per-rule entry: a known mode, an integer max_hits, a why that names
     its class: 'documented noise:' or 'rule defect, tracked in
-    detections/RULE_DEFECTS.md <ID>:' with an ID that the tracker's summary lists."""
+    detections/RULE_DEFECTS.md <ID>:' with an ID that the tracker's summary lists,
+    an owner, and a date that has not passed."""
+    today = today or date.today()
     try:
         with open(DEFECTS, encoding="utf-8") as fh:
             tracked = set(re.findall(r"^\| \[([A-Z]\d+)\]\(", fh.read(), re.M))
@@ -189,7 +251,7 @@ def budget_problems(budgets):
     problems = []
     for key, b in sorted(budgets.items()):
         if not isinstance(b, dict):
-            problems.append(f"{key}: not an object")
+            problems.append(f"{key}: budget is not a mapping")
             continue
         if b.get("mode") not in ("enforce", "shadow"):
             problems.append(f"{key}: mode must be 'enforce' or 'shadow'")
@@ -205,6 +267,7 @@ def budget_problems(budgets):
         elif not m and not why.startswith("documented noise:"):
             problems.append(f"{key}: why must start 'documented noise:' or 'rule defect, "
                             "tracked in detections/RULE_DEFECTS.md <ID>:'")
+        problems += _decision_problems(key, b, today)
     return problems
 
 
@@ -684,20 +747,27 @@ def main():
     except ValueError as exc:   # a slice that load_slice() refuses
         print(f"ERROR: the benign corpus: {exc}. No rule is scored on the benign corpus.")
         return 1
-    default, budgets, exempt = load_budgets()
+    try:
+        default, budgets, exempt = load_budgets()
+    except ValueError as exc:
+        print(f"ERROR: the proof sidecars: {exc}. No rule is scored on the benign corpus.")
+        return 1
     unknown = sorted((set(budgets) | set(exempt)) - {r["key"] for r in every})
     if unknown:
-        print(f"ERROR: budgets.json names rule(s) that do not exist: {', '.join(unknown)}")
+        print("ERROR: a proof sidecar (detections/proof/) holds a budget for rule(s) that do "
+              f"not exist: {', '.join(unknown)}")
         return 1
-    no_why = sorted(k for k, why in exempt.items() if not isinstance(why, str) or not why.strip())
-    if no_why:
-        print("ERROR: budgets.json `unscored` entries need a why (a non-empty string): "
-              + ", ".join(no_why))
+    bad_exempt = exempt_problems(exempt)
+    if bad_exempt:
+        print("ERROR: `unscored` budgets of the proof sidecars are malformed:\n  "
+              + "\n  ".join(bad_exempt))
         return 1
     bad_budgets = budget_problems(budgets)
     if bad_budgets:
-        print("ERROR: budgets.json `rules` entries are malformed:\n  " + "\n  ".join(bad_budgets))
+        print("ERROR: budgets of the proof sidecars (detections/proof/) are malformed:\n  "
+              + "\n  ".join(bad_budgets))
         return 1
+    exempt = {key: b["unscored"] for key, b in exempt.items()}
     try:
         scores, examples = score(rules, slices)
     except SliceError as exc:
@@ -742,7 +812,7 @@ def main():
         print(f"\nNot scored (no benign slice for their logsource): {len(unscored)} rule(s)")
         for key in unscored:
             print(f"  {key}  " + (f"exempt: {exempt[key]}" if key in exempt
-                                  else "NOT EXEMPT (no `unscored` entry in budgets.json)"))
+                                  else "NOT EXEMPT (no `unscored` budget in its proof sidecar)"))
 
     if args.reseeds:
         try:
@@ -946,13 +1016,13 @@ def main():
             print("\nscores.json is current.")
     if (args.check or args.enforce) and unexempt:
         print(f"\nFAILED: {len(unexempt)} rule(s) are not scored (no benign slice reads their "
-              "logsource) and budgets.json does not exempt them: " + ", ".join(unexempt))
+              "logsource) and no proof sidecar exempts them: " + ", ".join(unexempt))
         print("Leaving the false-positive layer is a human decision: add a slice for the "
-              "logsource, or list the rule under `unscored` in budgets.json with the reason "
-              "(a protected path that needs a human approval).")
+              "logsource, or give the rule a `budget` with `unscored: <the reason>` in its proof "
+              "sidecar (a protected path that needs a human approval).")
         status = 1
     if (args.check or args.enforce) and stale_exempt:
-        print("\nFAILED: budgets.json `unscored` exempts rule(s) that are scored now; remove "
+        print("\nFAILED: an `unscored` budget exempts rule(s) that are scored now; remove "
               "the stale exemption: " + ", ".join(stale_exempt))
         status = 1
     if args.enforce and over_enforce:

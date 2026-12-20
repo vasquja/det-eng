@@ -5,7 +5,7 @@ description: |
   PLANTED ARTIFACT of detections/tests. It is not a detection of this repository.
   The defect: the rule matches every `get` request in a Kubernetes audit log, so it
   raises hundreds of hits on the benign corpus (detections/benign/slices/k8s/). It
-  has no entry in detections/benign/budgets.json, so the default budget governs it:
+  has no budget in a proof sidecar (detections/proof/), so the default budget governs it:
   enforce at 0 hits. detections/score_benign.py --check --enforce must reject it as
   OVER its budget (detections/tests/test_quality.py, case sb-over-budget).
 author: det-eng

@@ -1110,7 +1110,7 @@ class SigmaEvalImportGuard(gatelib.GateCase):
                "the import guard refuses only sigma.* and compiled modules; the gate then "
                "skips one sidecar, which holds a positive that cannot fire, and passes. On "
                "the planted tree check_sufficiency.py still fails that positive (R3) and "
-               "score_benign.py stops, because budgets.json names the rule that the module "
+               "score_benign.py stops, because a proof sidecar names the rule that the module "
                "hides; and the merge policy needs a human approval for a new .py file. So "
                "the planted change does not pass CI. The gap is that the rule-cases job "
                "passes: it does not judge the sidecar that the module hides.",
