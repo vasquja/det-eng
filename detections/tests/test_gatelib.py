@@ -922,18 +922,20 @@ class Runner(unittest.TestCase):
                    "    def test_d(self):\n        pass\n\n"
                    "    def test_e(self):\n        time.sleep(60)\n")
         summary = tree.out("summary.md")
-        result = tree.run("detections/tests/gatelib.py", "--run", "--class-timeout", "3",
+        # 10 seconds, not 3: on a busy runner a class that does nothing has needed more
+        # than 3 seconds to start and end, and the run then stopped it too.
+        result = tree.run("detections/tests/gatelib.py", "--run", "--class-timeout", "10",
                           "--summary", summary, timeout=50)
         gatelib.assert_rejects(result, r"^FAILED: 1 test class\(es\): test_hang\.Hangs$",
                                exit_code=1)
         self.assertLess(result.seconds, 40)
         # A class that was stopped wrote no counts: its CPU seconds are not known.
         self.assertRegex(result.stdout, r"(?m)^===== test_hang\.Hangs: FAILED \(stopped after "
-                                        r"3 s\), 0 test\(s\), [0-9.]+ s \(CPU not known\)$")
+                                        r"10 s\), 0 test\(s\), [0-9.]+ s \(CPU not known\)$")
         # The line of unittest for the test that passed: Python 3.10 prints
         # `test_d (test_hang.Hangs) ... ok`, later versions add `.test_d` to the class.
         self.assertRegex(result.stdout, r"(?m)^    test_d \(test_hang\.Hangs\b[^)\n]*\) \.\.\. ok$")
-        self.assertIn("    (stopped: the class did not end in 3 s; the output above is what it "
+        self.assertIn("    (stopped: the class did not end in 10 s; the output above is what it "
                       "gave until then)", result.stdout)
         self.assertIn("===== test_one.Good: ok, 2 test(s)", result.stdout)
         with open(summary, encoding="utf-8") as fh:
