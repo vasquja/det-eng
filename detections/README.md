@@ -1087,13 +1087,15 @@ request, and the gates of this repository decide.
 detproof reads the decisions of a person from a proof sidecar for each rule
 (`<stem>.proof.yml`). They are committed in [`proof/`](proof/), one folder for each
 technique (not beside the rule: each gate here reads every `*.yml` of `sigma/` as a
-rule). A sidecar holds what the one registry that is left holds for its rule: the
-evidence of the `MANIFEST` of `validate_cloud_detections.py`. It also holds the
-waivers, the budget and the expected differences of the rule, which have no
-registry: `check_sufficiency.py`, `score_benign.py` and `check_variants.py` read
-them from the sidecar (the evidence follows). An expected difference can name its `defect`, the open entry of
-`RULE_DEFECTS.md`; detproof prints that key and does not judge it. And it holds two things
-that the registries do not: the `owner` of each waiver, of each budget that accepts noise and of each
+rule). A sidecar is the source of what it holds, and no registry is left:
+`validate_cloud_detections.py` reads the evidence of a cloud rule (its `MANIFEST`
+is the list of the `evidence` entries of all sidecars), `check_sufficiency.py` the
+waivers, `score_benign.py` the budget and `check_variants.py` the expected
+differences. An entry of `evidence` holds three keys of this repository that
+detproof does not know (`trr`, `provider`, `note`); the view of `--out` leaves
+them out. An expected difference can name its `defect`, the open entry of
+`RULE_DEFECTS.md`; detproof prints that key and does not judge it. A sidecar also holds the
+decisions of a person about its entries: the `owner` of each waiver, of each budget that accepts noise and of each
 expected difference, and the `expires` date of each waiver and each such budget.
 
 The owner of this repository decided the owner and the dates on 2026-12-19: the owner
@@ -1104,14 +1106,14 @@ it, `score_benign.py` fails on a budget whose date has passed, and
 entry there. `proof/` is not content for the merge policy: a change there needs the
 owner.
 
-While the cloud validator reads its `MANIFEST`, the evidence of a sidecar must say
-the same. The job `proof-sidecars` (a hard gate, in the workflow of the shadow run) runs:
+The job `proof-sidecars` (a hard gate, in the workflow of the shadow run) runs:
 
 ```bash
-python3 detections/detproof_view.py --check-proofs   # exit 1: the evidence of a sidecar and the MANIFEST disagree, an owner or a date is missing, a sidecar for no rule
-python3 detections/detproof_view.py --write-proofs   # after a change to the MANIFEST; an entry keeps its owner and date
-python3 detections/detproof_view.py --write-proofs --owner @login --expires YYYY-MM-DD   # a new entry: a person names both
+python3 detections/detproof_view.py --check-proofs   # exit 1: a sidecar for no rule, an owner or a date is missing, an entry of `evidence` that the cloud validator cannot read
 ```
+
+A sidecar is written by hand. The comment above an entry of `evidence` says why its
+fixtures and its marker are what they are; no script writes the file again.
 
 [`detproof_view.py`](detproof_view.py) `--out DIR` writes a detproof project to a new
 folder: a copy of each rule, of its cases, of its proof sidecar and of the cloud
@@ -1126,7 +1128,7 @@ python3 detections/detproof_view.py --compare /tmp/detproof.json   # exit 1 on a
 
 `--compare` runs the gates of this repository and prints each rule and gate on which
 the two disagree (pass, warn or fail). A disagreement is a finding about detproof or
-about a gate here. Read it, and do not change a rule, a case or a registry to make
+about a gate here. Read it, and do not change a rule, a case or a sidecar to make
 the two agree.
 
 Limits of the shadow run:
@@ -2201,7 +2203,8 @@ The cloud techniques (the AWS, Azure and GCP rows of the
 [research index](../research/README.md#index)) key on a cloud provider's audit log instead
 of Linux syscalls or the Kubernetes API server, so they have their own validator
 (`validate_cloud_detections.py`) and workflow (`validate-cloud-detections.yml`). The
-validator's `MANIFEST` lists every cloud rule it proves, and each TRR's `## Detections`
+validator's `MANIFEST` lists every cloud rule it proves (it is the list of the
+`evidence` entries of the proof sidecars, [`proof/`](proof/)), and each TRR's `## Detections`
 table names its own rules. The first five, as examples:
 
 | TRR | Technique | Log | Chokepoint rule |
@@ -2228,8 +2231,12 @@ Both fixtures that `MANIFEST` names for a rule must be files, and the benign bas
 must hold a record, because a negative control that read no record cannot fail:
 
 - A rule whose attack or benign fixture is missing gets an `ERROR` row that names the
-  file. There is no state for a fixture that comes later: list a rule in `MANIFEST`
-  in the change that adds its two fixtures.
+  file. There is no state for a fixture that comes later: add the `evidence` entry of
+  a rule to its proof sidecar in the change that adds its two fixtures.
+- An entry of `evidence` that is not complete (the keys `trr`, `provider`, `note`,
+  `attack`, `benign` and `marker`; `provider` is `AWS`, `Azure` or `GCP`; each
+  fixture path starts with `../../cloud/fixtures/`), and a sidecar that is not YAML,
+  give an `ERROR manifest` line and fail the run, also with `--dry-run` and `--report`.
 - The loader reads a JSON array of records, one JSON object (one record), an
   envelope (an object with the key `Records`, `value`, `items` or `entries`, whose
   list holds the records), or JSON lines (a line ends at LF). It reads each line of

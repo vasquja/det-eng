@@ -29,6 +29,12 @@ The loop this proves, for each rule:
     (and the match carries the emulation's own marker)
     AND the benign baseline -> the same rule matches nothing (negative control)
 
+MANIFEST is the list of the evidence entries of the proof sidecars
+(detections/proof/<attack-id folder>/<stem>.proof.yml, key `evidence`; load_manifest()
+below gives the form of an entry). No list is in this script. A sidecar that is not
+YAML and an entry that is not complete give an ERROR line and fail the run (exit 1),
+also with --dry-run and with --report: an entry that the run cannot read proves nothing.
+
 Both fixtures that MANIFEST names for a rule must be files, and the benign baseline
 must hold a record: a negative control that read no record cannot fail, so it proves
 nothing. A fixture that is missing or that the loader cannot read (load_fixture())
@@ -104,7 +110,10 @@ import glob
 import ipaddress
 import json
 import os
+import re
 import sys
+
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sigma_eval  # noqa: E402
@@ -142,199 +151,107 @@ def marker(substr, *fields):
     return gate
 
 
-# (trr, attack-id folder, rule file, attack fixture, benign fixture, provider, note, gate)
-MANIFEST = [
-    ("TRR9011", "T1552.005", "aws_imds_creds_used_off_instance.yml",
-     "trr9011/attack.json", "trr9011/benign.json", "AWS",
-     "EC2 instance-role creds used off-instance",
-     marker("trr9011-ssrf-demo-role", "userIdentity.sessionContext.sessionIssuer.userName",
-            "userIdentity.arn")),
-    ("TRR9012", "T1078.004", "aws_leaked_access_key_recon.yml",
-     "trr9012/attack.json", "trr9012/benign.json", "AWS",
-     "leaked long-term access-key orientation + enumeration",
-     marker("trr9012-leaked-key-user", "userIdentity.userName", "userIdentity.arn")),
-    ("TRR9013", "T1098.001", "entra_app_federated_credential_backdoor.yml",
-     "trr9013/attack.json", "trr9013/benign.json", "Azure",
-     "Entra app FIC from an unapproved issuer",
-     marker("oidc.trr9013-attacker.example.com", "properties.targetResources")),
-    ("TRR9013", "T1098.001", "azure_managed_identity_federated_credential_backdoor.yml",
-     "trr9013/attack_mi.json", "trr9013/benign_mi.json", "Azure",
-     "managed-identity FIC (Azure Activity Log)",
-     marker("TRR9013-MI-BACKDOOR", "resourceId")),
-    ("TRR9014", "T1098.003", "gcp_public_iam_member_grant.yml",
-     "trr9014/attack.json", "trr9014/benign.json", "GCP",
-     "public IAM grant (allUsers / allAuthenticatedUsers)",
-     marker("trr9014-public-exposure-demo", "protoPayload.resourceName")),
-    ("TRR9015", "T1098.001", "aws_github_oidc_role_trust_abuse.yml",
-     "trr9015/attack.json", "trr9015/benign.json", "AWS",
-     "GitHub-OIDC role-trust abuse (over-broad sub)",
-     marker("trr9015-", "requestParameters.roleName", "requestParameters.policyDocument",
-            "userIdentity.arn")),
-    # A wildcard after a pinned repository in the sub is graded low by its own rule; the
-    # high rule above keeps the wildcard before a repository pin and the absent sub. This
-    # rule's only attack record (role trr9015-github-release) is synthetic and
-    # documentation-derived (GitHub Docs sub formats); no emulation step writes it.
-    ("TRR9015", "T1098.001", "aws_github_oidc_role_trust_ref_wildcard.yml",
-     "trr9015/attack.json", "trr9015/benign.json", "AWS",
-     "GitHub-OIDC role trust with a ref wildcard on a pinned repo (low)",
-     marker("trr9015-", "requestParameters.roleName", "requestParameters.policyDocument",
-            "userIdentity.arn")),
-    # --- Round 2: TRR9016-9019 (external-cloud identity & exposure chokepoints) ---
-    ("TRR9016", "T1078.004", "aws_cognito_unauthenticated_identity_use.yml",
-     "trr9016/attack.json", "trr9016/benign.json", "AWS",
-     "Cognito unauthenticated (guest) identity-pool credential use",
-     # Gate on the emulation's own pool name, not on 'Unauth': the rule itself keys
-     # on the Cognito 'Unauth' role naming, so a marker of 'Unauth' would prove nothing.
-     marker("trr9016", "userIdentity.sessionContext.sessionIssuer.userName",
-            "requestParameters.roleArn")),
-    ("TRR9016", "T1078.004", "aws_cognito_identity_pool_unauth_enabled.yml",
-     "trr9016/attack.json", "trr9016/benign.json", "AWS",
-     "Cognito identity pool configured to allow unauthenticated identities",
-     marker("trr9016Pool", "requestParameters.identityPoolName")),
-    ("TRR9017", "T1528", "entra_illicit_oauth_consent_grant.yml",
-     "trr9017/attack.json", "trr9017/benign.json", "Azure",
-     "Entra illicit OAuth consent grant to high-privilege scopes",
-     marker("trr9017", "properties.targetResources")),
-    ("TRR9017", "T1528", "entra_device_code_authentication.yml",
-     "trr9017/attack_signin.json", "trr9017/benign_signin.json", "Azure",
-     "Entra device-code authentication (companion phishing signal)",
-     marker("TRR9017", "properties.id")),
-    ("TRR9018", "T1098.001", "gcp_workload_identity_federation_sa_binding.yml",
-     "trr9018/attack.json", "trr9018/benign.json", "GCP",
-     "GCP SA bound to a Workload Identity Federation principalSet",
-     marker("trr9018", "protoPayload.resourceName")),
-    ("TRR9018", "T1098.001", "gcp_workload_identity_pool_provider_created.yml",
-     "trr9018/attack.json", "trr9018/benign.json", "GCP",
-     "GCP WIF pool provider created without an attribute condition",
-     marker("trr9018", "protoPayload.resourceName")),
-    ("TRR9019", "T1537", "aws_resource_policy_made_public.yml",
-     "trr9019/attack.json", "trr9019/benign.json", "AWS",
-     "AWS resource-based policy grants public access (S3/Lambda/etc)",
-     marker("trr9019", "requestParameters.bucketName", "requestParameters.functionName")),
-    ("TRR9019", "T1537", "aws_snapshot_or_ami_made_public.yml",
-     "trr9019/attack.json", "trr9019/benign.json", "AWS",
-     "AWS EBS snapshot / AMI / RDS snapshot shared publicly",
-     marker("trr9019", "requestParameters.imageId", "requestParameters.snapshotId",
-            "requestParameters.dBSnapshotIdentifier")),
-    ("TRR9019", "T1537", "aws_s3_block_public_access_disabled.yml",
-     "trr9019/attack.json", "trr9019/benign.json", "AWS",
-     "AWS S3 Block Public Access disabled or deleted",
-     marker("trr9019", "requestParameters.bucketName")),
-    # --- Round 3: TRR9020-9023 (workforce federation, ACL/long-tail exposure, FIC use) ---
-    ("TRR9020", "T1199", "gcp_workforce_pool_provider_no_attribute_condition.yml",
-     "trr9020/attack.json", "trr9020/benign.json", "GCP",
-     "GCP workforce pool provider created without an attribute condition",
-     marker("trr9020", "protoPayload.resourceName")),
-    ("TRR9020", "T1199", "gcp_workforce_principalset_privileged_binding.yml",
-     "trr9020/attack.json", "trr9020/benign.json", "GCP",
-     "GCP workforce principalSet bound to a privileged resource role",
-     marker("trr9020-ext-pool", "protoPayload.serviceData.policyDelta.bindingDeltas")),
-    ("TRR9021", "T1537", "aws_s3_bucket_acl_made_public.yml",
-     "trr9021/attack.json", "trr9021/benign.json", "AWS",
-     "AWS S3 bucket ACL grants public access (AllUsers)",
-     marker("trr9021", "requestParameters.bucketName")),
-    ("TRR9021", "T1537", "aws_eventbridge_bus_made_public.yml",
-     "trr9021/attack.json", "trr9021/benign.json", "AWS",
-     "AWS EventBridge event bus permission made public",
-     marker("trr9021", "requestParameters.eventBusName")),
-    ("TRR9021", "T1537", "aws_efs_file_system_policy_made_public.yml",
-     "trr9021/attack.json", "trr9021/benign.json", "AWS",
-     "AWS EFS file system policy grants public access",
-     marker("trr9021", "requestParameters.fileSystemId")),
-    ("TRR9021", "T1537", "aws_glue_resource_policy_made_public.yml",
-     "trr9021/attack.json", "trr9021/benign.json", "AWS",
-     "AWS Glue Data Catalog resource policy grants public access",
-     marker("trr9021", "requestParameters.policyInJson")),
-    ("TRR9021", "T1537", "aws_ssm_document_shared_publicly.yml",
-     "trr9021/attack.json", "trr9021/benign.json", "AWS",
-     "AWS SSM document shared publicly (All)",
-     marker("trr9021", "requestParameters.name")),
-    ("TRR9023", "T1078.004", "entra_service_principal_federated_credential_signin.yml",
-     "trr9023/attack.json", "trr9023/benign.json", "Azure",
-     "Entra service principal sign-in using a federated identity credential",
-     marker("trr9023", "properties.servicePrincipalName")),
-    # --- TRR9022: EKS IRSA credential used off-cluster (the vetted replacement for the
-    #     dropped ECS/TRR9022 slot; a trusted-marker sibling of TRR9011) ---
-    ("TRR9022", "T1550.001", "aws_eks_irsa_web_identity_assumed_off_cluster.yml",
-     "trr9022/attack.json", "trr9022/benign.json", "AWS",
-     "EKS IRSA web-identity role assumed off-cluster (exchange leg)",
-     marker("trr9022", "requestParameters.roleArn", "responseElements.subjectFromWebIdentityToken",
-            "userIdentity.arn", "userIdentity.sessionContext.sessionIssuer.arn")),
-    ("TRR9022", "T1550.001", "aws_eks_irsa_role_session_used_off_cluster.yml",
-     "trr9022/attack.json", "trr9022/benign.json", "AWS",
-     "EKS IRSA role session used off-cluster (use leg)",
-     marker("trr9022", "requestParameters.roleArn", "responseElements.subjectFromWebIdentityToken",
-            "userIdentity.arn", "userIdentity.sessionContext.sessionIssuer.arn")),
-    # --- TRR9032: EKS access-entry backdoor in CloudTrail (T1098.006, secondary T1098.003).
-    #     The grant lives in the EKS control plane, so it never reaches the Kubernetes audit
-    #     log -- this is a cloud TRR, alongside (not touching) the k8s T1098.006 rules.
-    #     The graded rule's benign baseline (benign.json) is the SAME call differing only on
-    #     the discriminator (View policy / namespace scope / denied). The chokepoint rule
-    #     fires on any access-entry write, so its baseline (benign_chokepoint.json) is EKS
-    #     read calls on the same eventSource -- the two rules cannot share one benign file.
-    #     principalArn is URL-encoded in AssociateAccessPolicy; the marker 'trr9032' survives
-    #     it (letters/digits/'-' are not percent-encoded) and the rule does not match it.
-    ("TRR9032", "T1098.006", "aws_eks_access_entry_cluster_admin_policy.yml",
-     "trr9032/attack.json", "trr9032/benign.json", "AWS",
-     "EKS access entry granted a cluster-wide admin or secrets-reading policy (graded)",
-     marker("trr9032", "requestParameters.principalArn")),
-    ("TRR9032", "T1098.006", "aws_eks_access_entry_write.yml",
-     "trr9032/attack.json", "trr9032/benign_chokepoint.json", "AWS",
-     "any EKS access-entry / access-policy write (surface chokepoint)",
-     marker("trr9032", "requestParameters.principalArn", "requestParameters.name")),
-    # --- Wave 6: TRR9036 -- Azure ARM RBAC privileged role assignment at subscription /
-    #     management-group scope (T1098.003, Azure Activity Log). A resource-plane grant:
-    #     it lands in the Azure Activity Log (Microsoft.Authorization/roleAssignments/write),
-    #     the same log as the TRR9013 managed-identity FIC rule above. The role + scope are
-    #     only on the START record, in properties.requestbody (a JSON string), so the rule
-    #     fires on resultType '^start' -- the opposite of TRR9013's filter_start. The benign
-    #     baseline (benign.json) holds a Terraform grant of the non-privileged Key Vault
-    #     Secrets User role at a Key Vault (resource-group) scope (records #0 and #1: they
-    #     differ in the role and the scope, so they grade distant), and the hard record #2:
-    #     the attack's Start record with the Owner role changed to Reader: of the values
-    #     that the rule tests, only the role (requestbody RoleDefinitionId) differs. The marker
-    #     'trr9036-attacker' sits in identity.claims.name, which the rule does not read
-    #     (the rule keys on requestbody).
-    ("TRR9036", "T1098.003", "azure_privileged_role_assignment.yml",
-     "trr9036/attack.json", "trr9036/benign.json", "Azure",
-     "privileged built-in role assigned at subscription / management-group scope",
-     marker("trr9036-attacker", "identity.claims.name")),
-    # --- TRR9037: IAM Roles Anywhere trust-anchor abuse in CloudTrail (T1098.001, secondary
-    #     T1199). A trust anchor names the CA whose X.509 client certificates exchange for
-    #     temporary AWS credentials; registering an EXTERNAL CA (CERTIFICATE_BUNDLE /
-    #     SELF_SIGNED_REPOSITORY, not AWS_ACM_PCA) is certificate-based persistence. The
-    #     graded rule's hard benign (benign.json) is the SAME CreateTrustAnchor differing only
-    #     on the discriminator requestParameters.source.sourceType (AWS_ACM_PCA, an internal
-    #     ACM Private CA by a platform admin). The surface chokepoint fires on any trust-anchor
-    #     / profile write, so its baseline (benign_chokepoint.json) is Roles Anywhere READ
-    #     calls on the same eventSource -- the two rules cannot share one benign file (the
-    #     chokepoint would fire on the ACM-PCA create in benign.json, which is expected).
-    ("TRR9037", "T1098.001", "aws_rolesanywhere_trust_anchor_external_ca.yml",
-     "trr9037/attack.json", "trr9037/benign.json", "AWS",
-     "Roles Anywhere trust anchor backed by an external CA (graded)",
-     marker("trr9037", "responseElements.trustAnchor.trustAnchorArn",
-            "requestParameters.name", "userIdentity.arn")),
-    ("TRR9037", "T1098.001", "aws_rolesanywhere_trust_anchor_write.yml",
-     "trr9037/attack.json", "trr9037/benign_chokepoint.json", "AWS",
-     "any Roles Anywhere trust-anchor / profile write (surface chokepoint)",
-     marker("trr9037", "responseElements.trustAnchor.trustAnchorArn",
-            "responseElements.profile.profileArn", "requestParameters.name",
-            "userIdentity.arn")),
-    # --- TRR9038: GCP Cloud Logging sink / bucket / exclusion tamper (T1562.008).
-    #     The first GCP defense-evasion TRR. The chokepoint fires on a ConfigServiceV2
-    #     write that disrupts logging: delete/disable/re-divert of the _Default sink,
-    #     delete of the _Default log bucket, or any exclusion write. The hard benign
-    #     is a lifecycle op on a CUSTOM sink/bucket (CreateSink / UpdateSink keeping
-    #     destination / DeleteSink of a decommissioned sink), differing only on the
-    #     _Default scope (resourceName) and the disable flag. marker() is on the
-    #     server-set resourceName; the marker sits in its project segment, which is
-    #     disjoint from the /sinks/_Default or /buckets/_Default suffix the rule keys on
-    #     (the method and the disable flag are other fields), so the rename test holds.
-    ("TRR9038", "T1562.008", "gcp_logging_sink_tampered.yml",
-     "trr9038/attack.json", "trr9038/benign.json", "GCP",
-     "GCP Cloud Logging _Default sink/bucket delete-or-disable + exclusion tamper",
-     marker("trr9038-", "protoPayload.resourceName")),
-]
+# The evidence of a cloud rule is in its proof sidecar (roadmap item T9, step 2b):
+# detections/proof/<attack-id folder>/<stem>.proof.yml, key `evidence`, one entry for
+# each pair of fixtures:
+#
+#   evidence:
+#   - trr: TRR90NN                 the report of the technique
+#     provider: AWS                AWS, Azure or GCP. check_sufficiency.py (R1) compares
+#                                  it with the logsource of the rule, so it is written
+#                                  here and not read from the rule
+#     note: one line for the rows of this run
+#     attack: ../../cloud/fixtures/trr90NN/attack.json
+#     benign: ../../cloud/fixtures/trr90NN/benign.json
+#     marker:                      a hit counts only when one of `fields` holds `value`
+#       value: trr90NN-
+#       fields: [userIdentity.arn]
+#
+# The comment above an entry says why its fixtures and its marker are what they are.
+# `attack`, `benign` and `marker` are keys of detproof; `trr`, `provider` and `note` are
+# keys of this repository (detections/detproof_view.py leaves them out of its view).
+PROOF = os.path.join(REPO, "detections", "proof")
+FIXTURE_PREFIX = "../../cloud/fixtures/"
+PROVIDERS = ("AWS", "Azure", "GCP")
+EVIDENCE_KEYS = {"trr", "provider", "note", "attack", "benign", "marker"}
+
+
+def _evidence_fault(entry):
+    """Why an entry of `evidence` is not an entry of the manifest; None when it is one."""
+    if not isinstance(entry, dict):
+        return "it is not a mapping"
+    if set(entry) != EVIDENCE_KEYS:
+        return ("want the keys trr, provider, note, attack, benign and marker; "
+                f"got {', '.join(sorted(map(str, entry))) or 'none'}")
+    if not isinstance(entry["trr"], str) or not re.fullmatch(r"TRR9\d{3}", entry["trr"]):
+        return f"`trr` is {entry['trr']!r}, not TRR9NNN"
+    if entry["provider"] not in PROVIDERS:
+        return f"`provider` is {entry['provider']!r}, not one of {', '.join(PROVIDERS)}"
+    if not isinstance(entry["note"], str) or not entry["note"].strip():
+        return "`note` is not a line of text"
+    for kind in ("attack", "benign"):
+        value = entry[kind]
+        if not isinstance(value, str) or not value.startswith(FIXTURE_PREFIX):
+            return f"`{kind}` is {value!r}: want a path that starts with {FIXTURE_PREFIX}"
+        rest = value[len(FIXTURE_PREFIX):]
+        if not rest or rest.startswith("/") or "\\" in rest or ".." in rest.split("/"):
+            return f"`{kind}` is {value!r}: the path leaves detections/cloud/fixtures/"
+    mark = entry["marker"]
+    if not isinstance(mark, dict) or set(mark) != {"value", "fields"}:
+        return "`marker` wants the keys value and fields"
+    if not isinstance(mark["value"], str) or not mark["value"]:
+        return "`marker.value` is not a text that holds a character"
+    if (not isinstance(mark["fields"], list) or not mark["fields"]
+            or not all(isinstance(f, str) and f for f in mark["fields"])):
+        return "`marker.fields` is not a list of one field name or more"
+    return None
+
+
+def load_manifest(root=None):
+    """(manifest, problems) from the `evidence` of each proof sidecar under `root`
+    (detections/proof). The manifest is a list of
+    (trr, attack-id folder, rule file, attack fixture, benign fixture, provider, note, gate)
+    in the order of the reports and then of the sidecar paths. A sidecar that is not
+    YAML, an `evidence` that is not a list and an entry that is not complete are
+    problems: such an entry is not in the manifest, and the run fails (fail closed)."""
+    root = root or PROOF
+    manifest, problems = [], []
+    for path in sorted(glob.glob(os.path.join(root, "*", "*.proof.yml"))):
+        name = os.path.relpath(path, REPO).replace(os.sep, "/")
+        folder = os.path.basename(os.path.dirname(path))
+        fname = os.path.basename(path)[:-len(".proof.yml")] + ".yml"
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError) as e:
+            problems.append(f"{name}: cannot read it as YAML ({type(e).__name__})")
+            continue
+        if doc is None:
+            continue
+        if not isinstance(doc, dict):
+            problems.append(f"{name}: it is not a mapping")
+            continue
+        if "evidence" not in doc:
+            continue
+        evidence = doc["evidence"]
+        if not isinstance(evidence, list) or not evidence:
+            problems.append(f"{name}: `evidence` is not a list of one entry or more")
+            continue
+        for number, entry in enumerate(evidence, 1):
+            fault = _evidence_fault(entry)
+            if fault:
+                problems.append(f"{name}: evidence entry {number}: {fault}")
+                continue
+            manifest.append((entry["trr"], folder, fname,
+                             entry["attack"][len(FIXTURE_PREFIX):],
+                             entry["benign"][len(FIXTURE_PREFIX):],
+                             entry["provider"], entry["note"],
+                             marker(entry["marker"]["value"], *entry["marker"]["fields"])))
+    manifest.sort(key=lambda row: row[0])          # stable: the sidecar order within a report
+    return manifest, problems
+
+
+MANIFEST, MANIFEST_PROBLEMS = load_manifest()
 
 FOLDERS = sorted({folder for _, folder, *_ in MANIFEST})
 
@@ -932,6 +849,11 @@ def main():
 def validate(args, report):
     """The validation run behind main(); fills `report` for --json."""
     results = report["results"]
+    # An entry of `evidence` that load_manifest() could not read is in no row below.
+    for problem in MANIFEST_PROBLEMS:
+        print(f"ERROR manifest {problem}")
+        results.append({"rule": problem.split(":", 1)[0], "status": "ERROR",
+                        "detail": f"manifest: {problem}", "explanation": []})
     # Compile the manifest rules.
     queries = {}
     parse_errors = 0
@@ -973,8 +895,9 @@ def validate(args, report):
                         "explanation": []} for folder, fname in queries)
 
         print()
-        if parse_errors:
-            print(f"Dry run FAILED: {parse_errors} compile error(s).")
+        if parse_errors or MANIFEST_PROBLEMS:
+            print(f"Dry run FAILED: {parse_errors} compile error(s), {len(MANIFEST_PROBLEMS)} "
+                  "evidence entr(ies) of a proof sidecar that cannot be read.")
             return 1
         print(f"Dry run OK: {len(queries)} cloud rule(s) compile with pySigma.")
         return 0
@@ -1111,6 +1034,11 @@ def validate(args, report):
                         "explanation": explanation, "benign_grading": grading})
 
     print()
+    if MANIFEST_PROBLEMS:
+        print(f"FAILED: {len(MANIFEST_PROBLEMS)} evidence entr(ies) of a proof sidecar cannot be "
+              "read (the ERROR manifest lines): nothing proves their rules. --report does not "
+              "make this non-fatal.")
+        return 1
     if parse_errors:
         print(f"FAILED: {parse_errors} compile error(s).")
         return 1

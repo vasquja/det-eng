@@ -1,8 +1,22 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9038/attack.json
+# --- TRR9038: GCP Cloud Logging sink / bucket / exclusion tamper (T1562.008).
+#     The first GCP defense-evasion TRR. The chokepoint fires on a ConfigServiceV2
+#     write that disrupts logging: delete/disable/re-divert of the _Default sink,
+#     delete of the _Default log bucket, or any exclusion write. The hard benign
+#     is a lifecycle op on a CUSTOM sink/bucket (CreateSink / UpdateSink keeping
+#     destination / DeleteSink of a decommissioned sink), differing only on the
+#     _Default scope (resourceName) and the disable flag. marker() is on the
+#     server-set resourceName; the marker sits in its project segment, which is
+#     disjoint from the /sinks/_Default or /buckets/_Default suffix the rule keys on
+#     (the method and the disable flag are other fields), so the rename test holds.
+- trr: TRR9038
+  provider: GCP
+  note: GCP Cloud Logging _Default sink/bucket delete-or-disable + exclusion tamper
+  attack: ../../cloud/fixtures/trr9038/attack.json
   benign: ../../cloud/fixtures/trr9038/benign.json
   marker:
     value: trr9038-

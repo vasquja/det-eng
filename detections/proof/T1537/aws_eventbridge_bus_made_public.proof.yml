@@ -1,8 +1,12 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9021/attack.json
+- trr: TRR9021
+  provider: AWS
+  note: AWS EventBridge event bus permission made public
+  attack: ../../cloud/fixtures/trr9021/attack.json
   benign: ../../cloud/fixtures/trr9021/benign.json
   marker:
     value: trr9021

@@ -18,17 +18,17 @@ name: detproof-shadow
 # The job has `continue-on-error`, so it fails no pull request: the gates of
 # detection-quality.yml and of the validators decide. A disagreement is a warning on
 # the run and a table in the job summary. It is a finding about detproof or about a
-# gate here: read it, and do not change a rule, a case or a registry to make the two
+# gate here: read it, and do not change a rule, a case or a sidecar to make the two
 # agree.
 #
 # The job proof-sidecars is NOT a shadow: it is a hard gate. The proof sidecars of
-# detections/proof hold the waivers, the budget and the expected differences of each
-# rule, with the owner and the date of each decision. They have no registry:
-# check_sufficiency.py, score_benign.py and check_variants.py read them from the
-# sidecar. One registry is left, the MANIFEST of validate_cloud_detections.py (the
-# evidence of a cloud rule). detections/detproof_view.py --check-proofs fails when a
-# sidecar and that registry disagree, when an owner or a date is missing, and when a
-# sidecar is there for no rule.
+# detections/proof hold the evidence of each cloud rule, and the waivers, the budget
+# and the expected differences of each rule with the owner and the date of each
+# decision. They are the only source: validate_cloud_detections.py,
+# check_sufficiency.py, score_benign.py and check_variants.py read them.
+# detections/detproof_view.py --check-proofs fails when a sidecar is there for no
+# rule, when an owner or a date is missing, and when the cloud validator cannot read
+# an entry of `evidence`.
 #
 # detproof is pinned by commit in detections/requirements-detproof.txt. A new pin is
 # a change of this repository like any other: the run of the pull request shows what
@@ -58,7 +58,7 @@ jobs:
       - name: Install requirements
         run: pip install --quiet -r detections/requirements.txt
 
-      - name: Check the proof sidecars against the registries
+      - name: Check the proof sidecars
         run: python3 detections/detproof_view.py --check-proofs
 
   detproof-shadow:

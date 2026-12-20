@@ -1,8 +1,25 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9036/attack.json
+# --- Wave 6: TRR9036 -- Azure ARM RBAC privileged role assignment at subscription /
+#     management-group scope (T1098.003, Azure Activity Log). A resource-plane grant:
+#     it lands in the Azure Activity Log (Microsoft.Authorization/roleAssignments/write),
+#     the same log as the TRR9013 managed-identity FIC rule above. The role + scope are
+#     only on the START record, in properties.requestbody (a JSON string), so the rule
+#     fires on resultType '^start' -- the opposite of TRR9013's filter_start. The benign
+#     baseline (benign.json) holds a Terraform grant of the non-privileged Key Vault
+#     Secrets User role at a Key Vault (resource-group) scope (records #0 and #1: they
+#     differ in the role and the scope, so they grade distant), and the hard record #2:
+#     the attack's Start record with the Owner role changed to Reader: of the values
+#     that the rule tests, only the role (requestbody RoleDefinitionId) differs. The marker
+#     'trr9036-attacker' sits in identity.claims.name, which the rule does not read
+#     (the rule keys on requestbody).
+- trr: TRR9036
+  provider: Azure
+  note: privileged built-in role assigned at subscription / management-group scope
+  attack: ../../cloud/fixtures/trr9036/attack.json
   benign: ../../cloud/fixtures/trr9036/benign.json
   marker:
     value: trr9036-attacker

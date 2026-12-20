@@ -206,6 +206,12 @@ def collect():
     defects, scopes = open_defects({Path(r).stem for r in rule_files})
     suff = sufficiency()
     validators = "".join(p.read_text() for p in (REPO / "detections").glob("validate_*.py"))
+    # The cloud validator holds no list: its manifest is the `evidence` of the proof
+    # sidecars (detections/proof/<T>/<stem>.proof.yml). Add the rule file of each one.
+    validators += "".join(
+        f"\n{p.name[:-len('.proof.yml')]}.yml"
+        for p in sorted((REPO / "detections" / "proof").glob("*/*.proof.yml"))
+        if re.search(r"^evidence:$", p.read_text(), re.M))
     gates = procedure_gates()
 
     def suff_ok(rel):

@@ -1438,6 +1438,21 @@ class CheckSufficiency(gatelib.StartedTogether):
             r"^  \[R2\] T1609/k8s_pod_exec_attach\.yml: every positive item is a surface field",
             re.MULTILINE))
 
+    def test_rejects_cloud_rule_whose_evidence_entry_cannot_be_read(self):
+        """The cloud manifest is the `evidence` of the proof sidecars. An entry that
+        the loader of the cloud validator refuses registers no positive: the run names
+        the entry as an error, and R1 fails the rule."""
+        proof = "detections/proof/T1078.004/aws_leaked_access_key_recon.proof.yml"
+        tree = self.tree()
+        tree.replace(proof, "  provider: AWS\n", "")
+        result = self.start_gate(tree).result()
+        self.assert_rejects(
+            result, rf"^  \[ERROR\] validate_cloud_detections: {re.escape(proof)}: evidence "
+                    r"entry 1: want the keys trr, provider, note, attack, benign and marker; ",
+            exit_code=1)
+        self.assertRegex(result.stdout, re.compile(
+            r"^  \[R1\] T1078\.004/aws_leaked_access_key_recon\.yml: ", re.MULTILINE))
+
     # ---- R3: every sidecar case passes ----------------------------------------------
 
     @classmethod
