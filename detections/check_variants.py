@@ -65,12 +65,16 @@ in --json); it does not fail the run. The note is made for a plain rule under
 `compact`, `sorted`, `cs_like` and `re2`. It is not made under `multi`, and not
 for a correlation rule: a negative case that is weakened there is not reported.
 
-EXPECTED DIFFERENCES. detections/variants/expected.json lists each known
-difference: the variant, the rule, the event set, the fault, the hits that are
+EXPECTED DIFFERENCES. The proof sidecar of a rule
+(detections/proof/<technique>/<stem>.proof.yml, the format of detproof) lists each
+known difference of the rule under `expected_differences`. Together they are the
+expected list. An entry holds the variant, the event set (`source: case` and the
+name of the case, or `source: evidence` and the path of the fixture), the fault, the hits that are
 lost and gained (each hit is the list of its record numbers in the event set), the
 items whose truth changes, a reason, one sentence that says why the difference is
 accepted (`why`) and, where one exists, the entry of detections/RULE_DEFECTS.md
-that tracks it. The reason names the cause of the variant (REASONS), and a reason
+that tracks it (`defect`), and its `owner`: the person or team that accepted the
+difference. The reason names the cause of the variant (REASONS), and a reason
 of another variant is refused. The gate proves one thing about a reason: KEY_ORDER
 on an event set that differs as `compact` text too is refused. The `why` is what a
 person judges; the gate does not judge its words. An entry is a human approval,
@@ -82,15 +86,19 @@ The run fails on
   - a listed entry that shows no difference (stale): delete it;
   - a reason that is not one of REASONS for that variant, or a KEY_ORDER entry
     whose event set differs as `compact` text too;
+  - an entry without an `owner` (or with one that starts with TODO);
   - an entry without a `why`: empty, or starting with TODO (the text that
     --propose writes), also after white space; or a second entry for one event
     set and variant;
   - a `defect` that is not an open entry of RULE_DEFECTS.md that names the rule;
   - an entry of a variant that did not run, with --require-re2.
---baseline-expected FILE only compares the list with the list of the base branch
-(data; no rule runs): an entry that the base does not hold, or that differs from
-it, fails. So without a human decision the list can only shrink. A base tree
-without the file gives a notice and exit 0; a path with no base tree is an error.
+--baseline-expected DIR only compares the list with the list of the base branch
+(DIR: detections/proof of a checkout of the base; data; no rule runs): an entry
+that the base does not hold, or that differs from it, fails. The owner is not
+compared. So without a human decision the list can only shrink. A base tree that
+still holds detections/variants/expected.json (the registry before the sidecars)
+is read from that file. A base tree without sidecars and without that file gives
+a notice and exit 0; a path with no base tree is an error.
 The sufficiency-ratchet job runs it on a pull request. The code that reads the
 list is the code of the head, so the comparison binds the list, not the gate
 (docs/ROADMAP.md, item R8).
@@ -123,8 +131,8 @@ Usage:
     python3 detections/check_variants.py detections/sigma/T1537/aws_snapshot_or_ami_made_public.yml
     python3 detections/check_variants.py --require-re2      # as CI runs it
     python3 detections/check_variants.py --json out.json --markdown "$GITHUB_STEP_SUMMARY"
-    python3 detections/check_variants.py --propose          # the expected list of this run
-    python3 detections/check_variants.py --baseline-expected BASE/detections/variants/expected.json
+    python3 detections/check_variants.py --propose          # the entries of this run, for the sidecars
+    python3 detections/check_variants.py --baseline-expected BASE/detections/proof
     python3 detections/check_variants.py --probes           # the golden probes as a table
     python3 detections/check_variants.py --check-doc        # the probe table of SEMANTICS.md is current
     python3 detections/check_variants.py --write-doc        # write that table
@@ -150,6 +158,8 @@ import glob  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 
+import yaml  # noqa: E402
+
 sys.path.insert(0, _HERE)
 import sigma_eval  # noqa: E402  (checks detections/ before pySigma loads)
 import sigma_explain  # noqa: E402
@@ -157,7 +167,12 @@ import rule_cases  # noqa: E402
 
 REPO = os.path.dirname(_HERE)
 SIGMA = os.path.join(REPO, "detections", "sigma")
-EXPECTED = os.path.join(REPO, "detections", "variants", "expected.json")
+PROOF = os.path.join(REPO, "detections", "proof")
+EXPECTED = PROOF        # the expected list: `expected_differences` of each proof sidecar
+# A base tree from before the sidecars holds the list in this file.
+LEGACY_EXPECTED = os.path.join("variants", "expected.json")
+# How a sidecar names a cloud fixture (from the root of the repository).
+FIXTURES = "detections/cloud/fixtures/"
 SEMANTICS = os.path.join(REPO, "detections", "SEMANTICS.md")
 DEFECTS = os.path.join(REPO, "detections", "RULE_DEFECTS.md")
 
@@ -714,21 +729,77 @@ def _entry_fault(entry):
     return None
 
 
+def _sidecar_entries(root):
+    """([(where, entry)], errors) from `expected_differences` of each proof sidecar
+    under `root`, in the form of the list: with the rule, the source `fixture` and
+    the name of the fixture from detections/cloud/fixtures. The owner is checked
+    here and is not a part of the entry (the ratchet does not compare it)."""
+    raw, errors = [], []
+    for path in sorted(glob.glob(os.path.join(root, "*", "*.proof.yml"))):
+        rel = os.path.relpath(path, root).replace(os.sep, "/")
+        shown = os.path.relpath(path, REPO)
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+            errors.append(f"{shown}: cannot read: {type(e).__name__}")
+            continue
+        if doc is None:
+            continue
+        if not isinstance(doc, dict):
+            errors.append(f"{shown}: the sidecar is not a mapping")
+            continue
+        if "expected_differences" not in doc:
+            continue
+        if not isinstance(doc["expected_differences"], list):
+            errors.append(f"{shown}: `expected_differences` must be a list")
+            continue
+        for n, item in enumerate(doc["expected_differences"]):
+            where = f"{shown} expected difference {n}"
+            if not isinstance(item, dict) or "rule" in item:
+                errors.append(f"{where}: want the keys {sorted(ENTRY_KEYS - {'rule'})}, owner "
+                              "and, optionally, defect")
+                continue
+            entry = dict(item)
+            owner = entry.pop("owner", None)
+            if not isinstance(owner, str) or not owner.strip():
+                errors.append(f"{where}: no `owner` (the person or team that accepted the "
+                              "difference)")
+                continue
+            if owner.lstrip().startswith("TODO"):
+                errors.append(f"{where}: `owner` starts with TODO (the text that --propose "
+                              "writes)")
+                continue
+            entry["rule"] = rel[:-len(".proof.yml")] + ".yml"
+            if entry.get("source") == "evidence":
+                entry["source"] = "fixture"
+                if isinstance(entry.get("name"), str) and entry["name"].startswith(FIXTURES):
+                    entry["name"] = entry["name"][len(FIXTURES):]
+            raw.append((where, entry))
+    return raw, errors
+
+
 def load_expected(path):
-    """(entries, errors). A missing file is an empty list."""
+    """(entries, errors). `path`: a folder of proof sidecars (detections/proof), or
+    the JSON file of a tree from before the sidecars. A path that is not there is
+    an empty list."""
     if not os.path.exists(path):
         return [], []
-    try:
-        with open(path, encoding="utf-8") as fh:
-            doc = json.load(fh)
-    except (OSError, ValueError) as e:
-        return [], [f"{path}: cannot read: {e}"]
-    if not isinstance(doc, dict) or doc.get("schema") != 1 \
-            or not isinstance(doc.get("expected"), list):
-        return [], [f"{path}: want {{\"schema\": 1, \"expected\": [...]}}"]
-    entries, errors, seen = [], [], set()
-    for n, entry in enumerate(doc["expected"]):
-        where = f"{os.path.relpath(path, REPO)} entry {n}"
+    if os.path.isdir(path):
+        raw, errors = _sidecar_entries(path)
+    else:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as e:
+            return [], [f"{path}: cannot read: {e}"]
+        if not isinstance(doc, dict) or doc.get("schema") != 1 \
+                or not isinstance(doc.get("expected"), list):
+            return [], [f"{path}: want {{\"schema\": 1, \"expected\": [...]}}"]
+        raw, errors = [(f"{os.path.relpath(path, REPO)} entry {n}", entry)
+                       for n, entry in enumerate(doc["expected"])], []
+    entries, seen = [], set()
+    for where, entry in raw:
         fault = _entry_fault(entry)
         if fault:
             errors.append(f"{where}: {fault}")
@@ -746,17 +817,28 @@ _ENTRY_ORDER = ("variant", "rule", "source", "name", "fault", "lost", "gained", 
                 "reason", "defect", "why")
 
 
+def sidecar_form(entry, owner):
+    """An entry of the list as its proof sidecar holds it."""
+    out = {k: entry[k] for k in _ENTRY_ORDER if k in entry and k != "rule"}
+    if out["source"] != "case":
+        out["source"], out["name"] = "evidence", FIXTURES + out["name"]
+    out["owner"] = owner
+    return out
+
+
 def format_expected(entries):
-    """The text of an expected list: one key on a line, in one order, so that a
-    change to one entry is a small diff. --propose prints it."""
-    lines = ["{", '  "schema": 1,', '  "expected": [']
-    for n, entry in enumerate(entries):
-        keys = [k for k in _ENTRY_ORDER if k in entry]
-        lines.append("    {")
-        lines += [f"      {json.dumps(k)}: {json.dumps(entry[k])}" + ("," if k != keys[-1] else "")
-                  for k in keys]
-        lines.append("    }" + ("," if n < len(entries) - 1 else ""))
-    return "\n".join(lines + ["  ]", "}"]) + "\n"
+    """The text of an expected list, for each rule as `expected_differences` of its
+    proof sidecar. --propose prints it. The owner is for a person to name."""
+    by_rule = {}
+    for entry in entries:
+        by_rule.setdefault(entry["rule"], []).append(
+            sidecar_form(entry, "TODO: who accepted it"))
+    parts = []
+    for rule in sorted(by_rule):
+        parts.append(f"# detections/proof/{rule[:-len('.yml')]}.proof.yml\n"
+                     + yaml.safe_dump({"expected_differences": by_rule[rule]}, sort_keys=False,
+                                      allow_unicode=True, width=100))
+    return "\n".join(parts)
 
 
 def open_defects(path=DEFECTS):
@@ -861,6 +943,10 @@ def ratchet(entries, base_path):
     """Problems: entries of this tree that the list of the base branch does not hold.
     None when the base has no list (the pull request that adds the gate): nothing to
     compare with, as for the two ratchets of the sufficiency-ratchet job."""
+    if os.path.isdir(os.path.dirname(base_path)) and not base_path.endswith(".json"):
+        legacy = os.path.join(os.path.dirname(base_path), LEGACY_EXPECTED)
+        if os.path.isfile(legacy):       # the base is from before the sidecars
+            base_path = legacy
     if not os.path.exists(base_path):
         return None
     base, errors = load_expected(base_path)
@@ -1709,6 +1795,46 @@ def self_test():
             read, errors = load_expected(path)
             check(f"{name} is an error, and is no entry", errors and not read, errors)
 
+        # The list of the sidecars: one file for each rule, with the owner.
+        proof = os.path.join(tmp, "detections", "proof")
+        side = os.path.join(proof, os.path.dirname(entry["rule"]),
+                            os.path.basename(entry["rule"])[:-len(".yml")] + ".proof.yml")
+        os.makedirs(os.path.dirname(side))
+
+        def write_side(*items):
+            with open(side, "w", encoding="utf-8") as fh:
+                yaml.safe_dump({"expected_differences": list(items)}, fh, sort_keys=False)
+        own = sidecar_form(entry, "@owner")
+        write_side(own)
+        check("the list of a sidecar is the entry, without its owner",
+              load_expected(proof) == ([entry], []), load_expected(proof))
+        fixture = dict(entry, source="fixture", name="t/attack.json")
+        write_side(sidecar_form(fixture, "@owner"))
+        check("a fixture is `evidence` in the sidecar, with its path from the root",
+              sidecar_form(fixture, "o")["name"] == FIXTURES + "t/attack.json"
+              and load_expected(proof) == ([fixture], []), load_expected(proof))
+        check("the ratchet reads the sidecars of the base", not ratchet([fixture], proof))
+        legacy = os.path.join(tmp, "detections", LEGACY_EXPECTED)
+        os.makedirs(os.path.dirname(legacy))
+        with open(legacy, "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "expected": [entry]}, fh)
+        check("the ratchet reads the file of a base from before the sidecars",
+              not ratchet([entry], proof) and len(ratchet([fixture], proof)) == 1)
+        os.remove(legacy)
+        for name, items in (("an entry without an owner", [{k: v for k, v in own.items()
+                                                            if k != "owner"}]),
+                            ("an entry whose owner is the text of --propose",
+                             [dict(own, owner="TODO: who accepted it")]),
+                            ("an entry that names a rule", [dict(own, rule="T0000/x.yml")]),
+                            ("a second entry for one key", [own, dict(own)])):
+            write_side(*items)
+            check(f"{name} is an error of the sidecar", load_expected(proof)[1])
+        with open(side, "w", encoding="utf-8") as fh:
+            fh.write("expected_differences: [\n")
+        check("a sidecar that is not YAML is an error", load_expected(proof)[1])
+        check("a base without sidecars and without the file gives nothing to compare with",
+              ratchet([entry], os.path.join(tmp, "other", "proof")) is None)
+
     # SAME INPUT: the shortcuts name the right run, and change no answer of a probe.
     plain = _probe_rule({"s": {"verb": "create"}, "condition": "s"}, "self-test")
     like = _probe_rule({"s": {"verb|contains": "crea"}, "condition": "s"}, "self-test")
@@ -1822,7 +1948,7 @@ def self_test():
     clean = [(os.path.join("T0000", "a.yml"), 1, [], [], [])]
     not_a_rule = ("problem(s) of the expected list name no rule of this run (the list itself, "
                   "or an entry of a rule file that is not there).")
-    second = Problem("-", "detections/variants/expected.json entry 1: a second entry",
+    second = Problem("-", "detections/proof/T0000/gone.proof.yml expected difference 1: a second entry",
                      of_list=True)
     no_file = Problem(os.path.join("T0000", "gone.yml"), "expected [multi] case f: stale: no "
                                                          "rule file")
@@ -1860,10 +1986,12 @@ def main():
     ap.add_argument("--require-re2", action="store_true",
                     help="fail when the re2 module (google-re2) is missing, as CI does")
     ap.add_argument("--expected", metavar="PATH", default=EXPECTED,
-                    help="the list of expected differences (default: %(default)s)")
+                    help="the folder of the proof sidecars, which hold the expected "
+                         "differences (default: %(default)s)")
     ap.add_argument("--baseline-expected", metavar="PATH",
-                    help="only compare the expected list with this one, the list of the base "
-                         "branch: fail an entry that it does not hold as it is here")
+                    help="only compare the expected list with the list of the base branch "
+                         "(detections/proof of its checkout): fail an entry that it does "
+                         "not hold as it is here")
     ap.add_argument("--propose", action="store_true",
                     help="print the expected list that this run shows (for a pull request)")
     ap.add_argument("-v", "--verbose", action="store_true",
@@ -1897,17 +2025,20 @@ def main():
     if args.baseline_expected:
         entries, errors = load_expected(args.expected)
         compared = ratchet(entries, args.baseline_expected)
-        base_detections = os.path.dirname(os.path.dirname(os.path.abspath(args.baseline_expected)))
+        base_detections = os.path.dirname(os.path.abspath(args.baseline_expected))
+        if args.baseline_expected.endswith(".json"):     # the file of a base before the sidecars
+            base_detections = os.path.dirname(base_detections)
         if compared is None and not os.path.isdir(base_detections):
             # A wrong path must not pass as "the base has no list".
-            print(f"ERROR: --baseline-expected {args.baseline_expected}: the file is not "
+            print(f"ERROR: --baseline-expected {args.baseline_expected}: the folder is not "
                   f"there, and the base tree is not there either (no directory "
-                  f"{base_detections}). Give the path of detections/variants/expected.json "
+                  f"{base_detections}). Give the path of detections/proof "
                   "in a checkout of the base branch.")
             return 2
         if compared is None and not errors:
             print("::notice title=variants-ratchet::the base has no "
-                  f"{os.path.relpath(args.expected, REPO)}; no expected list to ratchet against "
+                  f"{os.path.relpath(args.expected, REPO)} and no detections/"
+                  f"{LEGACY_EXPECTED}; no expected list to ratchet against "
                   f"({len(entries)} entr(ies) here)")
             return 0
         problems = [Problem("-", e, of_list=True) for e in errors] + (compared or [])
@@ -1925,7 +2056,7 @@ def main():
                      "as they are here." if grown else ""))
             return 1
         if grown:
-            print(f"\nFAILED: {len(grown)} entr(ies) of "
+            print(f"\nFAILED: {len(grown)} expected difference(s) of the sidecars of "
                   f"{os.path.relpath(args.expected, REPO)} are not on the base branch as they "
                   "are here. A new or changed expected difference is a human decision: the "
                   "maintainer merges the pull request by hand, or the entry goes.")

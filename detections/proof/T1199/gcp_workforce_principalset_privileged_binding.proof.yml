@@ -18,6 +18,7 @@ expected_differences:
   items:
   - selection_workforce_privileged_binding.protoPayload.serviceData.policyDelta.bindingDeltas
   reason: KEY_ORDER
+  defect: C19
   why: 'The delta of this record carries an IAM condition object. The pattern reads the parts of one delta
     object with a skip that cannot pass a closing brace ([^}]*). With sorted keys the condition comes
     between action and the member and role, so the rule misses the grant. C19 tracks the correction: a

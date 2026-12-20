@@ -69,16 +69,16 @@ class ProofSidecars(gatelib.GateCase):
         tree.replace(PUBLIC, line + "\n", "  max_hits: 999\n")
         self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\) ")
 
-    def test_rejects_expected_difference_removed_from_the_registry_only(self):
+    def test_rejects_expected_difference_without_owner(self):
+        """An expected difference has no registry (check_variants.py reads the sidecar),
+        and it is a decision of a person: the check wants its owner."""
         tree = self.tree()
-
-        def drop(doc):
-            before = len(doc["expected"])
-            doc["expected"] = [e for e in doc["expected"] if e["rule"] != PUBLIC_KEY]
-            self.assertLess(len(doc["expected"]), before, "the plant removed no entry")
-        tree.edit_json("detections/variants/expected.json", drop)
+        text = tree.read(PUBLIC)
+        start = text.index("expected_differences:")
+        self.assertIn("  owner: '@vasquja'\n", text[start:])
+        tree.write(PUBLIC, text[:start] + text[start:].replace("  owner: '@vasquja'\n", "", 1))
         self.assert_rejects(self.check(tree),
-                            rf"^FAIL  {PUBLIC}: expected_differences and the registries disagree$")
+                            rf"^FAIL  {PUBLIC}: expected difference multi \S+ \S+: no owner$")
 
     def test_rejects_waiver_without_owner(self):
         tree = self.tree()

@@ -111,8 +111,9 @@ Notes from R7, for the items after it (2026-11-14).
   sorts the keys of an object. Two cases hold it, each with an expected entry. No
   real record was read for it. R3 and R9 can show whether a real record carries a
   condition, and in which key order.
-- For R8. `detections/variants/expected.json` is a list of human approvals. Two
-  things stand behind it today: the file is not content for automerge, and the
+- For R8. The expected differences (since T9 step 2b in the proof sidecars,
+  `detections/proof/`) are a list of human approvals. Two
+  things stand behind it today: the sidecars are not content for automerge, and the
   `sufficiency-ratchet` job compares the list with the list of the base branch (an
   entry that the base does not hold as it is on the head fails). But the code that
   reads the list and checks each entry is the code of the head, as for the waivers
@@ -170,7 +171,7 @@ Notes from R6, for the items after it (2026-11-15).
   removal there. A later item can pair a new rule with the base rule whose detection
   it largely copies.
 - A kill under a variant can come from an event set that
-  `detections/variants/expected.json` lists for that rule and variant (an expected
+  the proof sidecar of the rule lists for that variant (an expected
   difference that the change removes). `check_variants.py` then fails the head in
   the same pull request (an expected entry that does not hold), so this gate does
   not count such kills apart.
@@ -450,7 +451,7 @@ Note for R3b. Two pull requests, and then a step of the owner.
 | ID | Item | Status | Needs | Acceptance check |
 |----|------|--------|-------|------------------|
 | T2 | **A sidecar for each rule** in place of each shared registry (design 5): the `MANIFEST` lists, waivers, budgets, defects. | not started | R2 | A new technique changes no file outside its own directories. |
-| T9 | **The offline gates through detproof** (the public harness, `github.com/vasquja/detproof`). Step 1 (done), a shadow run: the workflow `detproof-shadow` runs detproof on a project that `detections/detproof_view.py` writes, and compares each rule and gate with the gates here; it fails nothing. Step 2a (done), the proof sidecars: `detections/proof/<T>/<stem>.proof.yml` holds for each rule what the registries hold, with the owner of each decision and the date of each waiver and budget (owner's decision of 2026-12-19: `@vasquja`, 12 months, one renewal pull request before the dates pass); the hard gate `proof-sidecars` keeps the sidecars and the registries the same. Step 2b (with T2): a gate here reads the sidecar in place of its registry, and the registry goes, one gate at a time. Done for the benign budgets: `score_benign.py` reads the `budget` of each sidecar and fails on a budget without an owner or with a date that has passed; `detections/benign/budgets.json` is gone. Next: the expected differences (`check_variants.py`), then the waivers (`check_sufficiency.py`) and the evidence (`validate_cloud_detections.py`). Step 3: a gate here is removed only when its detproof gate has agreed with it for a time that the owner names. | step 2a in review | - | Step 2a: `detproof_view.py --check-proofs` rejects each planted difference (`test_detproof.py`), and the shadow run still reports the same result for each rule and gate with real owners and dates. Step 3: a gate script is gone and its checks still fail the same planted bad artifacts. |
+| T9 | **The offline gates through detproof** (the public harness, `github.com/vasquja/detproof`). Step 1 (done), a shadow run: the workflow `detproof-shadow` runs detproof on a project that `detections/detproof_view.py` writes, and compares each rule and gate with the gates here; it fails nothing. Step 2a (done), the proof sidecars: `detections/proof/<T>/<stem>.proof.yml` holds for each rule what the registries hold, with the owner of each decision and the date of each waiver and budget (owner's decision of 2026-12-19: `@vasquja`, 12 months, one renewal pull request before the dates pass); the hard gate `proof-sidecars` keeps the sidecars and the registries the same. Step 2b (with T2): a gate here reads the sidecar in place of its registry, and the registry goes, one gate at a time. Done for the benign budgets: `score_benign.py` reads the `budget` of each sidecar and fails on a budget without an owner or with a date that has passed; `detections/benign/budgets.json` is gone. Done for the expected differences: `check_variants.py` reads `expected_differences` of each sidecar (with an owner; `defect` names the tracked entry) and its ratchet compares the sidecars with those of the base; `detections/variants/expected.json` is gone. Next: the waivers (`check_sufficiency.py`), then the evidence (`validate_cloud_detections.py`). Step 3: a gate here is removed only when its detproof gate has agreed with it for a time that the owner names. | step 2a in review | - | Step 2a: `detproof_view.py --check-proofs` rejects each planted difference (`test_detproof.py`), and the shadow run still reports the same result for each rule and gate with real owners and dates. Step 3: a gate script is gone and its checks still fail the same planted bad artifacts. |
 | T5 | **Workflow wiring derived at run time** (design 5). No hand-copied path list. | not started | T2 | A new technique changes no workflow file. |
 | T1 | **One technique for each pull request**, enforced by a check, with the TRR ID from the backlog issue number (design 5). | not started | T2, T5 | A pull request with two new TRR directories fails. |
 | T3 | **Fragments for each TRR** for `research/index.json`, the README table and the Atomic Red Team YAML (design 5). | not started | T2 | Two technique pull requests that are open together do not conflict. |
