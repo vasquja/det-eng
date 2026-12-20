@@ -20,7 +20,8 @@ name: detection-quality
 #                      value for each element; LIKE that does not fold letter case; a
 #                      `|re` search with RE2 (google-re2, --require-re2). A difference
 #                      (a hit that is lost, or a new hit) fails unless it is an entry of
-#                      detections/variants/expected.json, and an entry that does not hold
+#                      `expected_differences` in the proof sidecar of the rule
+#                      (detections/proof/), and an entry that does not hold
 #                      (stale, changed, an unproven reason) fails too. Hard gate, for
 #                      every rule. detections/SEMANTICS.md says what each variant models,
 #                      and the job fails when the probe table of that document is not
@@ -55,10 +56,12 @@ name: detection-quality
 #                      base is new, and its budget alone governs it. Skipped (success,
 #                      with a notice) when the base has no scores.json.
 #                      3. The head's check_variants.py --baseline-expected compares
-#                      detections/variants/expected.json with the file of the base (data
-#                      only): an entry that the base does not hold as it is on the head
-#                      fails, so the list of expected differences cannot grow without a
-#                      human. Skipped (success, with a notice) when the base has no file.
+#                      the expected differences of the proof sidecars (detections/proof/)
+#                      with those of the base (data only; a base from before the sidecars
+#                      is read from its detections/variants/expected.json): an entry that
+#                      the base does not hold as it is on the head fails, so the list of
+#                      expected differences cannot grow without a human. Skipped (success,
+#                      with a notice) when the base has no sidecars and no such file.
 #                      4. The head's check_mutants.py --base-tree reads the rule files
 #                      of the base tree as data and pairs each head rule with its base
 #                      rule (by id, then by path). It undoes each change to the logic
@@ -701,13 +704,13 @@ jobs:
           pip install --quiet -r detections/requirements.txt
           rc=0
           python3 detections/check_variants.py \
-            --baseline-expected "$base/detections/variants/expected.json" \
+            --baseline-expected "$base/detections/proof" \
             > /tmp/variants-ratchet.out 2>&1 || rc=$?
           cat /tmp/variants-ratchet.out
           {
             echo '## Expected-difference ratchet (vs the base branch)'
             echo ''
-            echo 'An entry of detections/variants/expected.json that the base branch does not hold as it is here fails.'
+            echo 'An expected difference of a proof sidecar (detections/proof/) that the base branch does not hold as it is here fails.'
             echo ''
             echo '```'
             cat /tmp/variants-ratchet.out

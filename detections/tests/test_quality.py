@@ -110,6 +110,73 @@ def edit_budget(tree, key, change):
     tree.edit(proof_of(key), edit)
 
 
+# ---- the expected list of check_variants.py: `expected_differences` of the sidecars ----
+
+PROOF = "detections/proof"
+_FIXTURES = "detections/cloud/fixtures/"
+
+
+def read_expected_dir(root):
+    """{"expected": [entry]} of the proof sidecars under the folder `root`, in the
+    order of the gate (by sidecar, then by place). An entry is in the form of the
+    list of the gate (with `rule`; a fixture as source `fixture` with its short
+    name), and it keeps its `owner`."""
+    import glob
+
+    import yaml     # PyYAML: in detections/requirements.txt
+    entries = []
+    for path in sorted(glob.glob(os.path.join(root, "*", "*.proof.yml"))):
+        with open(path, encoding="utf-8") as fh:
+            doc = yaml.safe_load(fh) or {}
+        rule = os.path.relpath(path, root).replace(os.sep, "/")[:-len(".proof.yml")] + ".yml"
+        for item in doc.get("expected_differences") or []:
+            entry = dict(item, rule=rule)
+            if entry.get("source") == "evidence":
+                entry.update(source="fixture", name=entry["name"][len(_FIXTURES):])
+            entries.append(entry)
+    return {"expected": entries}
+
+
+def edit_expected_dir(root, change):
+    """Apply change(doc) to the list of read_expected_dir() and write each sidecar
+    that it concerns (a sidecar is made for a rule that has none). Fails when the
+    list did not change."""
+    import yaml
+    doc = read_expected_dir(root)
+    before = json.dumps(doc, sort_keys=True)
+    rules = {e["rule"] for e in doc["expected"]}
+    returned = change(doc)
+    doc = doc if returned is None else returned
+    if json.dumps(doc, sort_keys=True) == before:
+        raise ValueError("edit_expected changed nothing: the artifact is not planted")
+    by_rule = {}
+    for entry in doc["expected"]:
+        item = {k: v for k, v in entry.items() if k != "rule"}
+        if item.get("source") == "fixture":
+            item.update(source="evidence", name=_FIXTURES + item["name"])
+        by_rule.setdefault(entry["rule"], []).append(item)
+    for rule in sorted(rules | set(by_rule)):
+        path = os.path.join(root, rule[:-len(".yml")] + ".proof.yml")
+        side = {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                side = yaml.safe_load(fh) or {}
+        side.pop("expected_differences", None)
+        if rule in by_rule:
+            side["expected_differences"] = by_rule[rule]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            yaml.safe_dump(side, fh, sort_keys=False, allow_unicode=True, width=100)
+
+
+def read_expected(tree):
+    return read_expected_dir(tree.path(PROOF))
+
+
+def edit_expected(tree, change):
+    edit_expected_dir(tree.path(PROOF), change)
+
+
 def broaden_raw_socket_rule(tree):
     """SOCK_DGRAM ('2') is added to the socket types of the real raw-socket rule, so
     the rule also fires on ordinary UDP sockets (the benign corpus has tracepath).
@@ -1231,11 +1298,13 @@ class Variants(gatelib.GateCase):
     JSON text without blanks (compact), with sorted keys too (sorted), one value for
     each element (multi), when LIKE does not fold case (cs_like) and when `|re` is a
     search with RE2 (re2, where google-re2 is installed), or the difference is an
-    entry of detections/variants/expected.json."""
+    entry of `expected_differences` in the proof sidecar of the rule
+    (detections/proof/). The helpers read_expected() and edit_expected() give the
+    entries of the sidecars as one list."""
 
     GATE = "detections/check_variants.py"
     PARTS = gatelib.DETECTIONS
-    EXPECTED = "detections/variants/expected.json"
+    EXPECTED = PROOF
     RE2 = importlib.util.find_spec("re2") is not None
     OK = (r"^OK: {rules} rule\(s\), \d+ event set\(s\), variants compact, sorted, multi, cs_like"
           r"(, re2)?: no new difference; {known} expected\.$")
@@ -1269,7 +1338,7 @@ class Variants(gatelib.GateCase):
         # A second full run, on a copy whose list holds an entry of a rule file that
         # is not there (test_rejects_expected_entry_of_a_rule_file_that_is_gone).
         cls.gone = cls.class_tree()
-        cls.gone.edit_json(cls.EXPECTED, cls.add_entry_of_a_rule_that_is_gone)
+        edit_expected(cls.gone, cls.add_entry_of_a_rule_that_is_gone)
         cls.gone_run = cls.in_background(cls.gone.run, cls.GATE, *cls.ci_arguments)
 
     @classmethod
@@ -1279,7 +1348,7 @@ class Variants(gatelib.GateCase):
     def entry(self, tree, rule, case=None):
         """The one entry of the expected list of the copy for `rule` and, when it is
         given, for the event set `case` (a rule can have more than one entry)."""
-        entries = [e for e in tree.read_json(self.EXPECTED)["expected"]
+        entries = [e for e in read_expected(tree)["expected"]
                    if e["rule"] == rule and case in (None, e["name"])]
         self.assertEqual(len(entries), 1, f"the test needs one expected entry for {rule}"
                                           + (f", {case}" if case else ""))
@@ -1293,11 +1362,11 @@ class Variants(gatelib.GateCase):
         def change(doc):
             next(e for e in doc["expected"]
                  if e["rule"] == rule and case in (None, e["name"])).update(values)
-        tree.edit_json(self.EXPECTED, change)
+        edit_expected(tree, change)
 
     def entries_of(self, tree, rule):
         """The count of the entries of the expected list of the copy for `rule`."""
-        return sum(1 for e in tree.read_json(self.EXPECTED)["expected"] if e["rule"] == rule)
+        return sum(1 for e in read_expected(tree)["expected"] if e["rule"] == rule)
 
     def test_ci_runs_the_self_test_and_every_rule_with_re2(self):
         self.assertEqual(gatelib.ci_commands(self.GATE), [
@@ -1306,7 +1375,7 @@ class Variants(gatelib.GateCase):
             'python3 detections/check_variants.py --require-re2 --markdown "$GITHUB_STEP_SUMMARY" '
             "| tee /tmp/variants.out",
             "python3 detections/check_variants.py "
-            '--baseline-expected "$base/detections/variants/expected.json" '
+            '--baseline-expected "$base/detections/proof" '
             "> /tmp/variants-ratchet.out 2>&1 || rc=$?"])
 
     def test_job_fails_from_the_first_day_and_has_re2(self):
@@ -1345,7 +1414,7 @@ class Variants(gatelib.GateCase):
         that it shows."""
         good = self.good()
         rules = rule_keys(good)
-        known = len(good.read_json(self.EXPECTED)["expected"])
+        known = len(read_expected(good)["expected"])
         self.assertGreater(known, 0, "the expected list is empty: the control of the "
                                      "stale-entry test below would be vacuous")
         result = self.full_run.result()
@@ -1694,7 +1763,7 @@ class Variants(gatelib.GateCase):
         problem of the list, not as a rule."""
         tree = self.tree()
         rule = self.LISTED
-        entries = len(tree.read_json(self.EXPECTED)["expected"])
+        entries = len(read_expected(tree)["expected"])
         known = self.entries_of(tree, rule)
         self.entry(tree, rule, self.LISTED_CASE)
 
@@ -1702,9 +1771,11 @@ class Variants(gatelib.GateCase):
             doc["expected"].append(dict(next(e for e in doc["expected"] if e["rule"] == rule
                                              and e["name"] == self.LISTED_CASE),
                                         why="PLANTED: other words for the same difference."))
-        tree.edit_json(self.EXPECTED, duplicate)
+        edit_expected(tree, duplicate)
         result = tree.run(self.GATE, "detections/sigma/" + rule)
-        self.assert_rejects(result, rf"^FAIL  -: detections/variants/expected\.json entry {entries}: "
+        self.assertGreater(entries, known, "the list holds entries of other rules too")
+        self.assert_rejects(result, rf"^FAIL  -: detections/proof/{re.escape(rule[:-4])}\.proof\.yml "
+                                    rf"expected difference {known}: "
                                     rf"a second entry for \('multi', '{re.escape(rule)}', 'case', "
                                     rf"'{self.LISTED_CASE}'\)$", exit_code=1)
         self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
@@ -1792,20 +1863,22 @@ class Variants(gatelib.GateCase):
                                     r"of SQLite \(a value of an element of a list, as the "
                                     r"multi-valued model holds it\)$", exit_code=1)
 
+    def base_copy(self, tree):
+        """A stand-in for detections/proof of a checkout of the base branch: a copy of
+        the sidecars of the tree as they are now. Returns its path."""
+        base = tree.out("base/detections/proof")
+        shutil.copytree(tree.path(self.EXPECTED), base)
+        return base
+
     def test_control_ratchet_accepts_the_list_of_the_base(self):
         """CONTROL of the ratchet: the list of the copy against a copy of itself, and
         against a list that holds one entry more (the list of the head lost one)."""
         tree = self.tree()
-        known = len(tree.read_json(self.EXPECTED)["expected"])
-        base = tree.out("base/detections/variants/expected.json")
-        shutil.copyfile(tree.path(self.EXPECTED), base)
+        known = len(read_expected(tree)["expected"])
+        base = self.base_copy(tree)
         self.assert_accepts(tree.run(self.GATE, "--baseline-expected", base),
                             self.RATCHET_OK.format(known=known))
-        with open(base, encoding="utf-8") as fh:
-            doc = json.load(fh)
-        self.add_entry(doc)
-        with open(base, "w", encoding="utf-8") as fh:
-            json.dump(doc, fh)
+        edit_expected_dir(base, self.add_entry)
         self.assert_accepts(tree.run(self.GATE, "--baseline-expected", base),
                             self.RATCHET_OK.format(known=known))
 
@@ -1815,9 +1888,8 @@ class Variants(gatelib.GateCase):
         passes the gate when the entry is true, so only this comparison shows that
         the list grew."""
         tree = self.tree()
-        base = tree.out("base/detections/variants/expected.json")
-        shutil.copyfile(tree.path(self.EXPECTED), base)
-        tree.edit_json(self.EXPECTED, self.add_entry)
+        base = self.base_copy(tree)
+        edit_expected(tree, self.add_entry)
         result = tree.run(self.GATE, "--baseline-expected", base)
         self.assert_rejects(result, self.NOT_ON_BASE, exit_code=1)
         self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
@@ -1826,8 +1898,7 @@ class Variants(gatelib.GateCase):
         """vr-entry-changed-against-base. An entry of the base with another `why` (or
         other hits, or another reason) is a changed approval: it fails as a new one."""
         tree = self.tree()
-        base = tree.out("base/detections/variants/expected.json")
-        shutil.copyfile(tree.path(self.EXPECTED), base)
+        base = self.base_copy(tree)
         self.change_entry(tree, self.LISTED, self.LISTED_CASE,
                           why="Other words for the same difference.")
         result = tree.run(self.GATE, "--baseline-expected", base)
@@ -1836,20 +1907,71 @@ class Variants(gatelib.GateCase):
                                     r"entry as it is here", exit_code=1)
         self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
 
+    def legacy_base(self, tree, change=None):
+        """A stand-in for a base tree from before the sidecars: it holds the list in
+        detections/variants/expected.json (and sidecars, which the gate must not read
+        then: here they hold no expected difference)."""
+        doc = read_expected(tree)
+        for entry in doc["expected"]:
+            del entry["owner"]
+        if change:
+            change(doc)
+        os.makedirs(tree.out("base/detections/proof/T0000"))
+        with open(tree.out("base/detections/variants/expected.json"), "w", encoding="utf-8") as fh:
+            json.dump({"schema": 1, "expected": doc["expected"]}, fh)
+        return tree.out("base/detections/proof")
+
+    def test_control_ratchet_reads_the_file_of_a_base_from_before_the_sidecars(self):
+        """CONTROL: the pull request that moves the list to the sidecars. Its base
+        holds detections/variants/expected.json, and each entry of the sidecars is an
+        entry of that file."""
+        tree = self.tree()
+        known = len(read_expected(tree)["expected"])
+        self.assert_accepts(tree.run(self.GATE, "--baseline-expected", self.legacy_base(tree)),
+                            self.RATCHET_OK.format(known=known))
+
+    def test_rejects_entry_that_the_file_of_a_base_from_before_the_sidecars_does_not_hold(self):
+        """vr-entry-not-in-legacy-base. The move to the sidecars cannot add or change an
+        entry: the file of the base does not hold it."""
+        tree = self.tree()
+        base = self.legacy_base(tree, lambda doc: doc["expected"].pop(0))
+        result = tree.run(self.GATE, "--baseline-expected", base)
+        self.assert_rejects(result, r"^FAIL  \S+: expected \[\w+\] \w+ \S+: the base branch does "
+                                    r"not list this entry as it is here", exit_code=1)
+        self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
+
+    def test_rejects_expected_entry_without_an_owner(self):
+        """vr-entry-no-owner. An expected difference is a decision of a person: the
+        entry names the owner. The gate does not read an entry without one, so its
+        difference is new, and the closing line counts the problem of the list."""
+        tree = self.tree()
+        self.entry(tree, self.LISTED, self.LISTED_CASE)
+
+        def drop(doc):
+            del next(e for e in doc["expected"] if e["rule"] == self.LISTED
+                     and e["name"] == self.LISTED_CASE)["owner"]
+        edit_expected(tree, drop)
+        result = tree.run(self.GATE, "detections/sigma/" + self.LISTED)
+        self.assert_rejects(result, r"^FAIL  -: detections/proof/T1685/k8s_enforcer_workload_removed"
+                                    r"\.proof\.yml expected difference \d+: no `owner` \(the person "
+                                    r"or team that accepted the difference\)$", exit_code=1)
+
     CANNOT_COMPARE = ("\nFAILED: the lists cannot be compared: 1 problem(s) of the expected "
                       "list of this tree or of the base branch (the FAIL rows above).\n")
 
     def test_rejects_ratchet_against_a_base_list_that_cannot_be_read(self):
-        """vr-ratchet-base-list-unreadable. The list of the base is not JSON (a cut
-        file). No entry can be compared with it, so the comparison fails, and its
+        """vr-ratchet-base-list-unreadable. A sidecar of the base is not YAML (a cut
+        file). The list cannot be compared with it, so the comparison fails, and its
         closing line says that: it does not say that N entries are not on the base."""
         tree = self.tree()
-        base = tree.out("base/detections/variants/expected.json")
-        with open(base, "w", encoding="utf-8") as fh:
-            fh.write("{\n")
+        base = self.base_copy(tree)
+        cut = os.path.join(base, self.LISTED[:-len(".yml")] + ".proof.yml")
+        with open(cut, "w", encoding="utf-8") as fh:
+            fh.write("expected_differences: [\n")
         result = tree.run(self.GATE, "--baseline-expected", base)
         self.assert_rejects(result, r"^FAIL  -: the expected list of the base cannot be read: "
-                                    r"\S+expected\.json: cannot read: ", exit_code=1)
+                                    r"\S+k8s_enforcer_workload_removed\.proof\.yml: cannot read: "
+                                    r"\w+$", exit_code=1)
         self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
         self.assertIn(self.CANNOT_COMPARE, result.stdout)
         self.assertNotIn("are not on the base branch as they are here", result.stdout)
@@ -1861,13 +1983,13 @@ class Variants(gatelib.GateCase):
         comparison of what it read would pass: the error of the list must fail the
         comparison, with a closing line that names the list."""
         tree = self.tree()
-        base = tree.out("base/detections/variants/expected.json")
-        shutil.copyfile(tree.path(self.EXPECTED), base)
-        entries = len(tree.read_json(self.EXPECTED)["expected"])
-        tree.edit_json(self.EXPECTED, lambda doc: doc["expected"].append(dict(doc["expected"][0])))
+        base = self.base_copy(tree)
+        entries = len(read_expected(tree)["expected"])
+        edit_expected(tree, lambda doc: doc["expected"].append(dict(doc["expected"][0])))
         result = tree.run(self.GATE, "--baseline-expected", base)
-        self.assert_rejects(result, rf"^FAIL  -: detections/variants/expected\.json entry {entries}: "
-                                    r"a second entry for \(", exit_code=1)
+        self.assertGreater(entries, 0)
+        self.assert_rejects(result, r"^FAIL  -: detections/proof/\S+\.proof\.yml expected "
+                                    r"difference \d+: a second entry for \(", exit_code=1)
         self.assertEqual(len(found(result, r"^FAIL .*$")), 1, result.describe())
         self.assertIn(self.CANNOT_COMPARE, result.stdout)
         self.assertNotIn("are not on the base branch as they are here", result.stdout)
@@ -1879,12 +2001,13 @@ class Variants(gatelib.GateCase):
         event set) fails, also on the pull request that adds the list."""
         tree = self.tree()
         os.makedirs(tree.out("base/detections/sigma"))
-        entries = len(tree.read_json(self.EXPECTED)["expected"])
-        tree.edit_json(self.EXPECTED, lambda doc: doc["expected"].append(dict(doc["expected"][0])))
+        entries = len(read_expected(tree)["expected"])
+        edit_expected(tree, lambda doc: doc["expected"].append(dict(doc["expected"][0])))
         result = tree.run(self.GATE, "--baseline-expected",
-                          tree.out("base/detections/variants/expected.json"))
-        self.assert_rejects(result, rf"^FAIL  -: detections/variants/expected\.json entry {entries}: "
-                                    r"a second entry for \(", exit_code=1)
+                          tree.out("base/detections/proof"))
+        self.assertGreater(entries, 0)
+        self.assert_rejects(result, r"^FAIL  -: detections/proof/\S+\.proof\.yml expected "
+                                    r"difference \d+: a second entry for \(", exit_code=1)
         self.assertNotIn("::notice", result.stdout)
         self.assertIn(self.CANNOT_COMPARE, result.stdout)
 
@@ -1895,9 +2018,10 @@ class Variants(gatelib.GateCase):
         tree = self.tree()
         os.makedirs(tree.out("base/detections/sigma"))
         result = tree.run(self.GATE, "--baseline-expected",
-                          tree.out("base/detections/variants/expected.json"))
+                          tree.out("base/detections/proof"))
         self.assert_accepts(result, r"^::notice title=variants-ratchet::the base has no "
-                                    r"detections/variants/expected\.json; no expected list to "
+                                    r"detections/proof and no detections/variants/expected\.json; "
+                                    r"no expected list to "
                                     r"ratchet against \([1-9]\d* entr\(ies\) here\)$")
 
     def test_rejects_ratchet_path_with_no_base_tree(self):
@@ -1906,15 +2030,16 @@ class Variants(gatelib.GateCase):
         list`: then every entry of the head would pass the comparison."""
         tree = self.tree()
         result = tree.run(self.GATE, "--baseline-expected",
-                          os.path.join(tree.out("no-such-tree"), "detections/variants/expected.json"))
-        self.assert_rejects(result, r"^ERROR: --baseline-expected \S+: the file is not there, and "
+                          os.path.join(tree.out("no-such-tree"), "detections/proof"))
+        self.assert_rejects(result, r"^ERROR: --baseline-expected \S+: the folder is not there, and "
                                     r"the base tree is not there either", exit_code=2)
         self.assertNotIn("::notice", result.stdout)
 
     def ratchet_step(self, tree, base_list):
         """Run the third step of the sufficiency-ratchet job as GitHub Actions does,
         with a stand-in for the worktree of the base commit ($RUNNER_TEMP/base-tree).
-        base_list: the text of the base's expected list, or None (the base has none).
+        base_list: a folder of proof sidecars to copy as detections/proof of the base,
+        or None (the base has none).
         (The step also runs `pip install`; run_step() gives it a `pip` that installs
         nothing.)"""
         step = gatelib.ci_step("detection-quality.yml", "sufficiency-ratchet", self.GATE)
@@ -1923,9 +2048,9 @@ class Variants(gatelib.GateCase):
             fh.write("gitdir: (a stand-in: the step only tests that the base tree exists)\n")
         os.makedirs(tree.out("ratchet-runner-temp/base-tree/detections/sigma"), exist_ok=True)
         if base_list is not None:
-            with open(tree.out("ratchet-runner-temp/base-tree/" + self.EXPECTED), "w",
-                      encoding="utf-8") as fh:
-                fh.write(base_list)
+            target = tree.out("ratchet-runner-temp/base-tree/" + self.EXPECTED)
+            if not os.path.isdir(target):
+                shutil.copytree(base_list, target)
         return tree.run_step(step, env={"RUNNER_TEMP": os.path.dirname(os.path.dirname(mark))})
 
     def test_ci_step_fails_on_a_new_entry(self):
@@ -1933,11 +2058,11 @@ class Variants(gatelib.GateCase):
         entry must fail the step. CONTROL: the step passes while the list of the
         head is the list of the base."""
         tree = self.tree()
-        base_list = tree.read(self.EXPECTED)
-        known = len(json.loads(base_list)["expected"])
+        base_list = self.base_copy(tree)
+        known = len(read_expected(tree)["expected"])
         self.assert_accepts(self.ratchet_step(tree, base_list),
                             self.RATCHET_OK.format(known=known))
-        tree.edit_json(self.EXPECTED, self.add_entry)
+        edit_expected(tree, self.add_entry)
         self.assert_rejects(self.ratchet_step(tree, base_list), self.NOT_ON_BASE, exit_code=1)
 
     def test_ci_step_passes_with_a_notice_when_the_base_has_no_list(self):
@@ -1945,7 +2070,7 @@ class Variants(gatelib.GateCase):
         expected list."""
         self.assert_accepts(self.ratchet_step(self.tree(), None),
                             r"^::notice title=variants-ratchet::the base has no "
-                            r"detections/variants/expected\.json")
+                            r"detections/proof and no detections/variants/expected\.json")
 
     def test_ci_step_fails_when_the_base_tree_is_not_checked_out(self):
         """The step tests that the worktree of the base commit is there before it

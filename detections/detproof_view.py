@@ -12,13 +12,16 @@ the evidence of a rule) from a proof sidecar for each rule, `<stem>.proof.yml`. 
 committed in detections/proof/<T>/<stem>.proof.yml (not beside the rule: each gate of
 this repository reads every `*.yml` of detections/sigma as a rule). A sidecar holds what
 the registries hold (the tables of check_sufficiency.py, the MANIFEST of
-validate_cloud_detections.py and detections/variants/expected.json), and two things that the registries do not hold: the
+validate_cloud_detections.py), and two things that the registries do not hold: the
 `owner` of each waiver, of each budget that accepts noise and of each expected
 difference, and the `expires` date of each waiver and each such budget. The owner and
 the dates are decisions of a person (AGENTS.md).
 
-The budget of a rule has no registry: detections/score_benign.py reads it from the
-sidecar, which is its source (roadmap item T9, step 2b). For the rest, while the gates
+The budget and the expected differences of a rule have no registry:
+detections/score_benign.py and detections/check_variants.py read them from the
+sidecar, which is their source (roadmap item T9, step 2b). An expected difference
+can hold `defect`, the entry of RULE_DEFECTS.md that tracks it; detproof does not
+know that key, so `--out` leaves it out of the view. For the rest, while the gates
 of this repository read the registries, both must say the same:
 
     --check-proofs   exit 1 when a sidecar and the registries disagree, when an owner or
@@ -76,7 +79,6 @@ import validate_cloud_detections as cloud  # noqa: E402
 SIGMA = os.path.join(HERE, "sigma")
 RULES = "detections/sigma"
 FIXTURES = "detections/cloud/fixtures"
-EXPECTED = os.path.join(HERE, "variants", "expected.json")
 
 PROOF = os.path.join(HERE, "proof")
 HEADER = ("# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of "
@@ -112,6 +114,7 @@ def proofs():
              "marker": {"value": gate.substr, "fields": list(gate.fields)}})
 
     # A budget has no registry: the sidecar is its source (score_benign.py reads it).
+    # The loop comes before the waivers, so that a sidecar keeps the order of its keys.
     for key, sidecar in committed().items():
         if "budget" in sidecar:
             proof(key)["budget"] = _facts({"budget": sidecar["budget"]})["budget"]
@@ -129,17 +132,11 @@ def proofs():
                 entry["keep"] = list(waiver.keep)
             proof(rule).setdefault("waivers", []).append(entry)
 
-    with open(EXPECTED, encoding="utf-8") as fh:
-        expected = json.load(fh)["expected"]
-    for entry in expected:
-        name = entry["name"]
-        if entry["source"] != "case":       # a fixture: detproof names it from the view root
-            name = f"{FIXTURES}/{name}"
-        proof(entry["rule"]).setdefault("expected_differences", []).append(
-            {"variant": entry["variant"], "source": "case" if entry["source"] == "case"
-             else "evidence", "name": name, "fault": entry["fault"], "lost": entry["lost"],
-             "gained": entry["gained"], "items": entry["items"], "reason": entry["reason"],
-             "why": entry["why"]})
+    # An expected difference has no registry either (check_variants.py reads it).
+    for key, sidecar in committed().items():
+        if "expected_differences" in sidecar:
+            proof(key)["expected_differences"] = _facts(
+                {"expected_differences": sidecar["expected_differences"]})["expected_differences"]
     return out
 
 
@@ -283,7 +280,15 @@ def build(out):
         if os.path.exists(cases):
             shutil.copyfile(cases, target[:-len(".yml")] + ".cases.jsonl")
         if key in found:
-            shutil.copyfile(proof_path(key), target[:-len(".yml")] + ".proof.yml")
+            # `defect` of an expected difference names an entry of RULE_DEFECTS.md. It
+            # is a key of this repository (check_variants.py reads it), and detproof
+            # refuses a key that it does not know: the view leaves it out.
+            proof = json.loads(json.dumps(found[key]))
+            for entry in proof.get("expected_differences") or []:
+                if isinstance(entry, dict):
+                    entry.pop("defect", None)
+            with open(target[:-len(".yml")] + ".proof.yml", "w", encoding="utf-8") as fh:
+                yaml.safe_dump(proof, fh, sort_keys=False, allow_unicode=True, width=100)
     shutil.copytree(cloud.FIX, os.path.join(out, FIXTURES))
     slices = benign_corpus.load_corpus()
     os.makedirs(os.path.join(out, "benign"))

@@ -53,7 +53,8 @@ A detection change is done only when CI shows all of these:
    same hits on its cases and fixtures when a list is JSON text without blanks, with
    sorted keys, or one value for each element, when `LIKE` is case-sensitive, and when
    `|re` runs with RE2. A difference that the rule cannot remove now is an entry of
-   `detections/variants/expected.json`. Its reason names the cause of the variant.
+   `expected_differences` in the proof sidecar of the rule (`detections/proof/`), with
+   its `owner`. Its reason names the cause of the variant.
    Its `why`, which a person judges, says what in the rule makes the difference, and
    its `defect` names the entry of `detections/RULE_DEFECTS.md` when a correction is
    open. The gate refuses a reason of another variant and proves a `KEY_ORDER` reason
@@ -158,7 +159,8 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
 # The proof sidecars of detproof (detections/proof/): the same as the registries, with owners and dates.
-# The budget of a rule is only there: score_benign.py reads it, with its owner and its expires date
+# The budget and the expected differences of a rule are only there: score_benign.py and
+# check_variants.py read them, with the owner (and the expires date of a budget)
 python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a hard gate)
 python3 detections/detproof_view.py --write-proofs   # after a change to a registry; a new entry needs --owner and --expires from a person
 
@@ -205,6 +207,6 @@ Each validator's details are in [`detections/README.md`](detections/README.md).
   independent human. With one maintainer, who authors your pull requests, that
   approval cannot exist, so such a pull request waits for the maintainer to merge it
   by hand. Do not add that label yourself. Budgets, corpus slices, check waivers
-  and expected differences (`detections/variants/expected.json`) are human decisions
+  and expected differences (in the proof sidecars, `detections/proof/`) are human decisions
   too: propose them in the pull request. So are the `owner` and the `expires` date of
   an entry of a proof sidecar (`detections/proof/`).

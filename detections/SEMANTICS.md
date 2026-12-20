@@ -230,7 +230,7 @@ What a rule can do:
   `check_sigma_regex.py` requires). A rule that gives two forms of the text (with a
   blank after the colon, and without) holds for these two forms only.
 - Do not rely on the key order of an object, or record the difference
-  ([`variants/expected.json`](variants/expected.json), reason `KEY_ORDER`).
+  (`expected_differences` in the [proof sidecar](proof/) of the rule, reason `KEY_ORDER`).
 - For a value that names one element of a list, write two `|re` values: one with the
   JSON quotes of the element, for the list as text (`\"system:masters\"`), and one
   anchored with `^` and `$`, for a multi-valued field (`^system:masters$`). A value
@@ -406,8 +406,9 @@ for each rule.
 - The variant `multi` cannot check a correlation rule on records with a list, or an
   item with `|neq` on a list. The gate fails such a rule.
 
-[`variants/expected.json`](variants/expected.json) lists the expected differences. One
-entry is one event set under one variant: the rule, the case or fixture, the fault,
+The [proof sidecar](proof/) of a rule lists its expected differences
+(`expected_differences`). One entry is one event set under one variant: the case or
+fixture, the `owner`, the fault,
 the hits that are lost and gained (each hit is the list of its record numbers), the
 changed items, a reason, a `why` and, where one exists, the open entry of
 [`RULE_DEFECTS.md`](RULE_DEFECTS.md). A reason names the cause of its variant:

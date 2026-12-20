@@ -556,8 +556,9 @@ approval that lands after they have passed leaves the merge to a human (see
     each variant (`check_variants.py --require-re2`): a list as JSON text without
     blanks, with sorted keys, as one value for each element; case-sensitive `LIKE`;
     RE2. A difference fails unless it is an entry of
-    `detections/variants/expected.json`. An entry is a human approval: propose it in
-    the PR (`--propose` prints it). Correct the rule first. The job also fails when
+    `expected_differences` in the proof sidecar of the rule (`detections/proof/`),
+    with its `owner`. An entry is a human approval: propose it in
+    the PR (`--propose` prints it in the form of the sidecar). Correct the rule first. The job also fails when
     the probe table of `detections/SEMANTICS.md` is not current (`--check-doc`; run
     `--write-doc` after a change to the golden probes).
   - `check-sufficiency` is the gate above.
@@ -577,7 +578,7 @@ approval that lands after they have passed leaves the merge to a human (see
     `NOT_PORTABLE` entry, which is a human approval.
   - `sufficiency-ratchet` (pull requests only) compares every rule with the base
     branch: its sufficiency report (cases, negatives, positives, logsource) and its
-    benign-corpus hits. It also compares `detections/variants/expected.json` with the
+    benign-corpus hits. It also compares the expected differences of the proof sidecars with the
     base branch (`check_variants.py --baseline-expected`): a new or changed entry fails.
   - `benign-corpus` checks the FP snapshot and budgets, and smoke-tests the live
     capture split (`score_benign.py --extra-split-at`) on a constructed capture.

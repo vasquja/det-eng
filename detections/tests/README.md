@@ -157,7 +157,7 @@ file of the repository, and Python can import a `.py` file. Name it `.md.txt` or
 `test_quality.py` also holds the tests of `check_variants.py` (class `Variants`):
 the gate itself (its control counts the event sets of each rule, and one test
 proves that the gate stops when a variant is not in force), its expected list
-(`detections/variants/expected.json`), the probe
+(`expected_differences` of the proof sidecars, `detections/proof/`), the probe
 table of [`detections/SEMANTICS.md`](../SEMANTICS.md) (`--check-doc`), the form
 of its CI job, and the third comparison of the `sufficiency-ratchet` job. With the
 `re2` module these tests pass `--require-re2`, as the job does. Without it they run
@@ -841,7 +841,7 @@ it does not see one test in the place of a different one.
   - `detections/cloud/fixtures/trr9036/attack.json`
   - `detections/cloud/fixtures/trr9036/benign.json`
   - `detections/RULE_DEFECTS.md`
-  - `detections/variants/expected.json`
+  - `detections/proof/` (the sidecars that hold an expected difference)
   - `detections/SEMANTICS.md`
   - `detections/k8s/PLATFORMS.md`
   - `research/trr9001/lin/README.md`
@@ -865,9 +865,9 @@ it does not see one test in the place of a different one.
   - `detections/sigma/T1537/aws_snapshot_or_ami_made_public.cases.jsonl`
 
   One test also needs `detections/sigma/T1537/aws_snapshot_or_ami_made_public.yml`
-  to have no entry in `detections/variants/expected.json`.
+  to have no expected difference in its proof sidecar.
 
-  `Variants` also needs two entries of `detections/variants/expected.json`, and
+  `Variants` also needs two expected differences of the proof sidecars, and
   what each one names. The first is the entry of the case
   `scale-smp-root-alias-retain-keys-with-count` of
   `detections/sigma/T1685/k8s_enforcer_workload_removed.yml`: a loss of record 0

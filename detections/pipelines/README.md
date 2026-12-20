@@ -352,7 +352,7 @@ and one anchored with `^` and `$` (one element) (closed entry K72 of
 The gate [`check_variants.py`](../check_variants.py) now runs one model of a
 multi-valued field on every rule, the cloud rules too (its variant `multi`: one value
 for each element of a list, an object as its JSON text). Each difference that it
-shows is an entry of [`variants/expected.json`](../variants/expected.json). That
+shows is an entry of `expected_differences` in a [proof sidecar](../proof/). That
 model is not the `exploded` mode: a store that explodes a list into leaf fields or
 indexed keys cannot run a rule that reads a list as text, and the harness here keeps
 that mode as a warning. [`SEMANTICS.md`](../SEMANTICS.md#4-lists) states the contract.

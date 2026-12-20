@@ -1589,7 +1589,7 @@ the current ones.
   for GKE); the AKS and GKE `EXPECTED_LOSS` entries for that case (reason `KEY_ORDER`)
   point here. `python3 detections/check_variants.py` shows the same loss on the native
   record (variant `sorted`), and its entry in
-  [`variants/expected.json`](variants/expected.json) (reason `KEY_ORDER`) points here too.
+  the [proof sidecar](proof/) of the rule (reason `KEY_ORDER`) points here too.
   Which key order a KQL query or a GKE log store really gives: **unverified**
   (backlog issue #55).
 - **Fix**: make the impersonate clause independent of the key order: add an alternative
@@ -1598,7 +1598,7 @@ the current ones.
   so a later pull request.
 - **Then**: a new positive case with the rule objects' keys sorted fires; the two
   `KEY_ORDER` entries in `check_provider_mappings.py` and the `KEY_ORDER` entry in
-  `variants/expected.json` become stale and are removed; the entry closes.
+  the proof sidecar of the rule become stale and are removed; the entry closes.
 
 ### K45. k8s_coredns_configmap_modified: the DNS Operator filter trusts the operator's name
 
@@ -2423,7 +2423,7 @@ the current ones.
   `group-scoped-project-iam-admin-delta-with-condition` (workforce rule) fire by default
   and as compact text. `python3 detections/check_variants.py` shows a loss of each
   under the variant `sorted`, and the two entries of
-  [`variants/expected.json`](variants/expected.json) (reason `KEY_ORDER`) point here.
+  the [proof sidecars](proof/) of the rules (reason `KEY_ORDER`) point here.
   *probe* (`sigma_eval.py`) — record 0 of `cloud/fixtures/trr9014/attack.json` with
   `"condition": {"expression": ..., "title": ...}` added to its delta:
   `gcp_public_iam_member_grant` gives 1 hit by default and as compact text, and 0 hits
@@ -2452,7 +2452,7 @@ the current ones.
   The session that found the defect could not make that count. A rule change, so a later
   pull request.
 - **Then**: the two positives fire under `sorted`; the two `KEY_ORDER` entries in
-  `variants/expected.json` become stale and are removed; a positive with a conditional
+  the proof sidecars become stale and are removed; a positive with a conditional
   delta in a first sidecar of `gcp_public_iam_member_grant` fires in each key order; the
   entry closes.
 

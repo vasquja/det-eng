@@ -946,8 +946,10 @@ keys: such a store cannot run a rule that reads a list as text.
 Kubernetes audit rules. The gate reads the cases and the fixtures, not the benign
 corpus.
 
-[`variants/expected.json`](variants/expected.json) lists each difference that is
-accepted: the variant, the rule, the case or fixture, the fault, the hits that are
+The proof sidecar of a rule ([`proof/`](proof/), the format of detproof) lists each
+difference of the rule that is accepted, under `expected_differences`: the variant,
+the case or fixture (`source: case` and its name, or `source: evidence` and the path
+of the fixture), the `owner` (the person or team that accepted it), the fault, the hits that are
 lost and gained, the items, a reason (`KEY_ORDER`, `LIKE_CASE`, `LIST_TEXT`), a `why`
 sentence and, where one exists, the open entry of
 [`RULE_DEFECTS.md`](RULE_DEFECTS.md) that tracks it. The reason names the cause of
@@ -1070,10 +1072,12 @@ detproof reads the decisions of a person from a proof sidecar for each rule
 technique (not beside the rule: each gate here reads every `*.yml` of `sigma/` as a
 rule). A sidecar holds what the registries hold for its rule: the waivers of
 `check_sufficiency.py`, the evidence of the `MANIFEST` of
-`validate_cloud_detections.py` and the expected
-differences of `variants/expected.json`. It also holds the budget of the rule, which
-has no registry: `score_benign.py` reads it from the sidecar (the first gate that
-does so; the other registries follow, one gate at a time). And it holds two things
+`validate_cloud_detections.py`. It also holds the budget and the expected
+differences of the rule, which have no registry: `score_benign.py` and
+`check_variants.py` read them from the sidecar (the other registries follow, one
+gate at a time). An expected difference can name its `defect`, the open entry of
+`RULE_DEFECTS.md`; detproof does not know that key, so the view of `--out` leaves it
+out. And it holds two things
 that the registries do not: the `owner` of each waiver, of each budget that accepts noise and of each
 expected difference, and the `expires` date of each waiver and each such budget.
 

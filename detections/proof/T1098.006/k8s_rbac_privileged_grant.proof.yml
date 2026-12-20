@@ -18,6 +18,7 @@ expected_differences:
   items:
   - sel_agg_beyond_builtin.requestObject.rules
   reason: KEY_ORDER
+  defect: K43
   why: 'The impersonate clause of sel_agg_beyond_builtin needs the keys of each RBAC rule in the order
     that the API server writes (verbs, apiGroups, resources). With sorted keys the rule misses the grant.
     K43 tracks the correction: one alternative for each key order.'
