@@ -228,7 +228,7 @@ compiled query, which ignores the log source, still passes the validators. `chec
 source must name the log its validator proves it on. R1 cannot see two moves: a cloud
 validator entry names only the provider, so a cloud rule could move between the
 services of one provider (Azure `activitylogs`, `auditlogs`, `signinlogs`); and a
-`COMPILE_ONLY` rule has no validator log to compare. The `sufficiency-ratchet` check
+rule with a `compile_only` waiver has no validator log to compare. The `sufficiency-ratchet` check
 covers both on a pull request: it fails when a rule that exists on the base branch
 changes its logsource (or a correlation base's), so the move goes to a human.
 

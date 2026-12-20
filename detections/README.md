@@ -371,7 +371,7 @@ benign corpus is named in the same way (see
   entry, `linux/file_event`, as the entry says; TRR9002: `kubernetes/audit`; cloud:
   the entry's provider). The benign corpus scores a rule only on the slices of its
   log source, so a rule moved to another log would escape its budget. A documented
-  telemetry gap is listed in `COMPILE_ONLY` and still needs a sidecar positive.
+  telemetry gap has a `compile_only` waiver and still needs a sidecar positive.
 - **R2** has no **verified** negative that breaks a *discriminating* item or a
   filter. A verified negative is a near-miss or filtered case, from the rule's
   cases or (cloud) its hard benign fixture. A no-op, an unrelated event or a
@@ -386,7 +386,7 @@ benign corpus is named in the same way (see
   detection names an emulation literally (`trr9NNN`, `deteng_`); or the rename
   test, the constant rename or the two together stop it firing; or it has no
   positive to rename; or none of its positives carries an emulation identity, so
-  the test renamed nothing (a `COMPILE_ONLY` rule is excused); or every verified
+  the test renamed nothing (a rule with a `compile_only` waiver is excused); or every verified
   negative breaks only items that the rename flips. The test renames every
   emulation identity in each positive unit:
   - every passing sidecar positive;
@@ -445,23 +445,40 @@ benign corpus is named in the same way (see
   identity only in a field the rule does not read passes too. A human reviewer
   must catch a rule keyed on any of those.
 
-Four waiver tables exist in `check_sufficiency.py` (a protected path, so a human
-approves every entry). Each entry is the reason plus the digest of the rule content
-the human approved: the rule's `name`, `id`, `logsource`, `detection` and
-`correlation` blocks. When any of those changes, the waiver stops excusing the rule,
-and the gate prints the new digest for a human to re-approve. Its `level`,
-`status`, `description`, tags and comments are not part of the digest.
+A waiver is an entry of `waivers` in the proof sidecar of the rule
+([`proof/`](proof/)`<ATT&CK-ID>/<stem>.proof.yml`, not content for the merge policy,
+so a human approves every entry). The gate reads the waivers only there. An entry
+names its `check`, the `reason`, the `digest` of the rule content that the human
+approved (the rule's `name`, `id`, `logsource`, `detection` and `correlation`
+blocks), its `owner` and its `expires` date:
 
-- `COMPILE_ONLY` (R1): CI collects no telemetry for the rule; a sidecar positive
+```yaml
+waivers:
+- check: chokepoint
+  reason: any Events delete is the technique
+  digest: 0123456789abcdef
+  owner: '@login'
+  expires: '2027-12-19'
+```
+
+When the rule content changes, the waiver stops excusing the rule, and the gate
+prints the new digest for a human to re-approve. The rule's `level`, `status`,
+`description`, tags and comments are not part of the digest. A waiver without a
+reason, a digest, an owner or a date, with a key or a check that the gate does not
+know, a second waiver of one kind, and a waiver whose date has passed each fail the
+run, and that waiver excuses nothing.
+
+- `compile_only` (R1): CI collects no telemetry for the rule; a sidecar positive
   is still required.
-- `CHOKEPOINT` (R2): every positive item is a surface field because the record
+- `chokepoint` (R2): every positive item is a surface field because the record
   kind itself is the technique (any `add_key`, any Events delete). Any verified
-  negative then counts. One base of a correlation is waived as `<rule> base:<name>`.
-- `PRESENCE` (R2): one positive item and no filter (any static-pod sandbox). No negative can be one item from firing, so the proof is the
-  positive case and the rule's benign-corpus budget.
-- `PLATFORM_NAMING` (R4): the rule keys on a platform's naming template that
+  negative then counts. `base: <name>` waives one base of a correlation.
+- `presence` (R2): one positive item and no filter (any static-pod sandbox). No
+  negative can be one item from firing, so the proof is the positive case and the
+  rule's benign-corpus budget.
+- `naming` (R4): the rule keys on a platform's naming template that
   follows the emulation's name (Cognito's `Cognito_<pool>Unauth_Role`); the rename
-  keeps the named substrings (`Unauth`).
+  keeps the substrings of `keep` (`Unauth`).
 
 It warns (never fails) about *thin* checks (**R5**): rules that exercise fewer than
 half as many of their condition items as the median rule of their platform (over
@@ -1070,12 +1087,11 @@ request, and the gates of this repository decide.
 detproof reads the decisions of a person from a proof sidecar for each rule
 (`<stem>.proof.yml`). They are committed in [`proof/`](proof/), one folder for each
 technique (not beside the rule: each gate here reads every `*.yml` of `sigma/` as a
-rule). A sidecar holds what the registries hold for its rule: the waivers of
-`check_sufficiency.py`, the evidence of the `MANIFEST` of
-`validate_cloud_detections.py`. It also holds the budget and the expected
-differences of the rule, which have no registry: `score_benign.py` and
-`check_variants.py` read them from the sidecar (the other registries follow, one
-gate at a time). An expected difference can name its `defect`, the open entry of
+rule). A sidecar holds what the one registry that is left holds for its rule: the
+evidence of the `MANIFEST` of `validate_cloud_detections.py`. It also holds the
+waivers, the budget and the expected differences of the rule, which have no
+registry: `check_sufficiency.py`, `score_benign.py` and `check_variants.py` read
+them from the sidecar (the evidence follows). An expected difference can name its `defect`, the open entry of
 `RULE_DEFECTS.md`; detproof does not know that key, so the view of `--out` leaves it
 out. And it holds two things
 that the registries do not: the `owner` of each waiver, of each budget that accepts noise and of each
@@ -1084,16 +1100,17 @@ expected difference, and the `expires` date of each waiver and each such budget.
 The owner of this repository decided the owner and the dates on 2026-12-19: the owner
 is `@vasquja` (the name of `.github/CODEOWNERS`), and a waiver or a budget holds for
 12 months. detproof warns in the last 14 days before a date and fails the rule after
-it, and `score_benign.py` fails on a budget whose date has passed. Before the dates pass, one pull request renews them, and the owner reviews each
+it, `score_benign.py` fails on a budget whose date has passed, and
+`check_sufficiency.py` fails on a waiver whose date has passed. Before the dates pass, one pull request renews them, and the owner reviews each
 entry there. `proof/` is not content for the merge policy: a change there needs the
 owner.
 
-While the gates of this repository read the registries, the two must say the same.
-The job `proof-sidecars` (a hard gate, in the workflow of the shadow run) runs:
+While the cloud validator reads its `MANIFEST`, the evidence of a sidecar must say
+the same. The job `proof-sidecars` (a hard gate, in the workflow of the shadow run) runs:
 
 ```bash
-python3 detections/detproof_view.py --check-proofs   # exit 1: a sidecar and the registries disagree, an owner or a date is missing, a sidecar for no rule
-python3 detections/detproof_view.py --write-proofs   # after a change to a registry; an entry keeps its owner and date
+python3 detections/detproof_view.py --check-proofs   # exit 1: the evidence of a sidecar and the MANIFEST disagree, an owner or a date is missing, a sidecar for no rule
+python3 detections/detproof_view.py --write-proofs   # after a change to the MANIFEST; an entry keeps its owner and date
 python3 detections/detproof_view.py --write-proofs --owner @login --expires YYYY-MM-DD   # a new entry: a person names both
 ```
 
@@ -1115,9 +1132,8 @@ the two agree.
 
 Limits of the shadow run:
 
-- The gates of this repository do not read `owner` and `expires`. Only detproof
-  judges a date, and its run is a shadow, so an expired waiver fails nothing here
-  until a gate of detproof decides (ROADMAP, T9).
+- detproof does not know the waiver kind `compile_only`. No rule holds one today,
+  and `--out` stops when a sidecar holds one.
 - The comparison is one status for each rule and gate. It does not compare the text
   of a failure.
 - The checks that need a base branch (the ratchet, the change proof, the scores of
@@ -2293,8 +2309,8 @@ that meets three conditions:
   on the attack hit too (a ModifySnapshotAttribute look-alike, for a rule whose
   attack shares an AMI).
 - **(b) The item is not surface only.** The item is a filter, or it reads a field
-  outside `SURFACE_FIELDS` of `check_sufficiency.py`, or the rule is in its
-  `CHOKEPOINT` table. A near-miss on `eventName` or `operationName` alone (a
+  outside `SURFACE_FIELDS` of `check_sufficiency.py`, or the rule has a
+  `chokepoint` waiver in its proof sidecar. A near-miss on `eventName` or `operationName` alone (a
   `roleAssignments/delete` for a rule on `roleAssignments/write`) does not show that
   the rule keys on its argument.
 - **(c) A filter is not a placeholder.** A filter item counts only when it holds on

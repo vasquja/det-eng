@@ -10,19 +10,20 @@ decides nothing.
 detproof reads the decisions of a person (a waiver, a budget, an expected difference,
 the evidence of a rule) from a proof sidecar for each rule, `<stem>.proof.yml`. They are
 committed in detections/proof/<T>/<stem>.proof.yml (not beside the rule: each gate of
-this repository reads every `*.yml` of detections/sigma as a rule). A sidecar holds what
-the registries hold (the tables of check_sufficiency.py, the MANIFEST of
-validate_cloud_detections.py), and two things that the registries do not hold: the
-`owner` of each waiver, of each budget that accepts noise and of each expected
-difference, and the `expires` date of each waiver and each such budget. The owner and
-the dates are decisions of a person (AGENTS.md).
+this repository reads every `*.yml` of detections/sigma as a rule). A sidecar holds the
+waivers, the budget and the expected differences of its rule, with the `owner` of each
+waiver, of each budget that accepts noise and of each expected difference, and the
+`expires` date of each waiver and each such budget. The owner and the dates are
+decisions of a person (AGENTS.md).
 
-The budget and the expected differences of a rule have no registry:
-detections/score_benign.py and detections/check_variants.py read them from the
-sidecar, which is their source (roadmap item T9, step 2b). An expected difference
-can hold `defect`, the entry of RULE_DEFECTS.md that tracks it; detproof does not
-know that key, so `--out` leaves it out of the view. For the rest, while the gates
-of this repository read the registries, both must say the same:
+The waivers, the budget and the expected differences of a rule have no registry:
+detections/check_sufficiency.py, detections/score_benign.py and
+detections/check_variants.py read them from the sidecar, which is their source
+(roadmap item T9, step 2b). An expected difference can hold `defect`, the entry of
+RULE_DEFECTS.md that tracks it; detproof does not know that key, so `--out` leaves it
+out of the view. One registry is left: the MANIFEST of validate_cloud_detections.py
+(the evidence of a cloud rule). While the cloud validator reads it, the `evidence` of
+a sidecar must say the same:
 
     --check-proofs   exit 1 when a sidecar and the registries disagree, when an owner or
                      a date is missing, or when a sidecar is there for no rule
@@ -81,13 +82,13 @@ RULES = "detections/sigma"
 FIXTURES = "detections/cloud/fixtures"
 
 PROOF = os.path.join(HERE, "proof")
-HEADER = ("# The proof sidecar of detproof for this rule. `owner` and `expires` are decisions of "
-          "a person.\n# The rest must say what the registries say: "
-          "python3 detections/detproof_view.py --check-proofs\n")
+HEADER = ("# The proof sidecar of detproof for this rule. The gates of this repository read its "
+          "waivers,\n# its budget and its expected differences. `owner` and `expires` are "
+          "decisions of a person.\n# The check: python3 detections/detproof_view.py "
+          "--check-proofs\n")
 
-# How detproof names a table of check_sufficiency.py.
-WAIVER_CHECKS = {"CHOKEPOINT": "chokepoint", "PRESENCE": "presence",
-                 "PLATFORM_NAMING": "naming"}
+# The waiver kinds that detproof knows. `compile_only` is a kind of this repository only.
+DETPROOF_WAIVERS = ("chokepoint", "presence", "naming")
 # The literal starts of check_sufficiency.EMULATION_NAME (trr9\d{3}|deteng_).
 EMULATION_NAMES = ["trr9", "deteng_"]
 GATES = ("cases", "sufficiency", "evidence", "benign", "regex_lint", "variants", "null_safety")
@@ -113,30 +114,12 @@ def proofs():
             {"attack": up + attack, "benign": up + benign,
              "marker": {"value": gate.substr, "fields": list(gate.fields)}})
 
-    # A budget has no registry: the sidecar is its source (score_benign.py reads it).
-    # The loop comes before the waivers, so that a sidecar keeps the order of its keys.
+    # A budget, a waiver and an expected difference have no registry: the sidecar is
+    # their source (score_benign.py, check_sufficiency.py and check_variants.py read it).
     for key, sidecar in committed().items():
-        if "budget" in sidecar:
-            proof(key)["budget"] = _facts({"budget": sidecar["budget"]})["budget"]
-
-    for name, table in check_sufficiency.WAIVERS:
-        if table and name not in WAIVER_CHECKS:
-            raise SystemExit(f"ERROR the table {name} of check_sufficiency.py has entries, and "
-                             "detproof has no waiver of that kind: the view cannot hold them")
-        for key, waiver in table.items():
-            rule, base = check_sufficiency.waiver_rule(key)
-            entry = {"check": WAIVER_CHECKS[name], "reason": waiver.why, "digest": waiver.digest}
-            if base:
-                entry["base"] = base
-            if getattr(waiver, "keep", None):
-                entry["keep"] = list(waiver.keep)
-            proof(rule).setdefault("waivers", []).append(entry)
-
-    # An expected difference has no registry either (check_variants.py reads it).
-    for key, sidecar in committed().items():
-        if "expected_differences" in sidecar:
-            proof(key)["expected_differences"] = _facts(
-                {"expected_differences": sidecar["expected_differences"]})["expected_differences"]
+        for part in ("budget", "waivers", "expected_differences"):
+            if part in sidecar:
+                proof(key)[part] = _facts({part: sidecar[part]})[part]
     return out
 
 
@@ -271,6 +254,13 @@ def build(out):
     if unknown:
         raise SystemExit("ERROR detections/proof holds a sidecar for a rule file that is not "
                          f"in detections/sigma: {', '.join(unknown)}")
+    for key, proof in found.items():
+        other = sorted({str(w.get("check")) for w in proof.get("waivers") or []
+                        if isinstance(w, dict)} - set(DETPROOF_WAIVERS))
+        if other:
+            raise SystemExit(f"ERROR {key}: its sidecar holds a waiver of the kind "
+                             f"{', '.join(other)}, and detproof has no waiver of that kind: "
+                             "the view cannot hold it")
     for key in keys:
         source = os.path.join(SIGMA, key)
         target = os.path.join(out, RULES, key)

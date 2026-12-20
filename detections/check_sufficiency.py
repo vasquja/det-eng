@@ -204,14 +204,20 @@ The checks grade each rule without its null guards and null-safe copies
 case that names one in `breaks`.
 
 Waivers: COMPILE_ONLY (R1), CHOKEPOINT and PRESENCE (R2), PLATFORM_NAMING (R4);
-nothing else. A human edits those dicts, and a change to this file needs a human
-approval before merge. Each entry is Waiver(why, digest): the reason, and the
+nothing else. A waiver is an entry of `waivers` in the proof sidecar of its rule
+(detections/proof/<technique>/<stem>.proof.yml, the format of detproof): `check`
+(compile_only, chokepoint, presence or naming), `reason`, `digest`, for one base
+of a correlation rule `base`, for a naming waiver `keep`, and the two decisions of
+a person, `owner` and `expires` (the last day on which the waiver holds; after it
+the run fails until a person renews the waiver). A human writes those entries, and
+a change to a sidecar needs a human approval before merge. The tables below
+(load_waivers()) hold them as Waiver(why, digest): the reason, and the
 digest of the rule content the human approved (detection_digest: sha256 of every
 YAML document's name, id, logsource, detection and correlation blocks as canonical
 JSON; comments, title, description and other metadata are not part of it). When
 the rule changes, the digest no longer matches and the waiver stops excusing it:
 R1, R2 or R4 fails and prints the new digest, so a human re-reviews the changed
-rule and re-approves it by writing that digest here. A waiver is never keyed by
+rule and re-approves it by writing that digest in the sidecar. A waiver is never keyed by
 path alone.
 
 RATCHET (--baseline FILE; the CI job sufficiency-ratchet runs it on a pull
@@ -263,6 +269,7 @@ import re  # noqa: E402
 import statistics  # noqa: E402
 import string  # noqa: E402
 from collections import namedtuple  # noqa: E402
+from datetime import date, datetime  # noqa: E402
 
 REPO = os.path.dirname(_HERE)
 SIGMA = os.path.join(REPO, "detections", "sigma")
@@ -401,9 +408,10 @@ Waiver = namedtuple("Waiver", "why digest keep", defaults=((),))
 # E, and validate_staticpod_detections.py gates the manifest write on TRR9003
 # Procedure A, both with a 'file' log source. The gate the waiver excused is met, so
 # the waivers are removed (a human decision, taken with that sensor in the same PR).
-COMPILE_ONLY = {
-}
-
+# The entries live in the proof sidecars (detections/proof/): COMPILE_ONLY is
+# `check: compile_only` there (no entry today), and the three kinds below are
+# `chokepoint`, `presence` and `naming`.
+#
 # Pure-surface rules: every positive item is a SURFACE_FIELDS field, so the rule
 # matches every record of one kind (minus its filters). That is the shape a rule
 # takes when it loses its argument, so R2 fails it unless a human states here why
@@ -415,135 +423,98 @@ COMPILE_ONLY = {
 # exactly like an unrelated record). Its proof is the positive case plus the
 # benign corpus: the rule must be scored there, under a budget. A human decides
 # each entry, with the reason, and approves the change.
-PRESENCE = {
-    "T1543.005/k8s_cri_static_pod_start.yml": Waiver(
-        "TRR9003 chokepoint: the kubelet stamps config.source file/http only on a pod it ran "
-        "from a node-local or URL manifest (api otherwise)",
-        "571f06abb83e7cf3acce50fde1266a80518d87c4758b8bd135534870b27b1ac3"),
-}
-
+#
 # Keyed by rule, or "<rule> base:<name>" for one base of a correlation rule.
-CHOKEPOINT = {
-    "T1053.007/k8s_job_create.yml": Waiver(
-        "TRR9005 chokepoint: every Job/CronJob procedure is a batch/v1 write; the "
-        "controllers' own writes are filtered",
-        "87d2ecca2eef5b4b616b01118fc70203930779e9b26b5232f1bee89d195d3382"),
-    "T1068/copyfail_af_alg_authencesn.yml base:copyfail_splice": Waiver(
-        "splice(2) is the CopyFail page-cache write itself; the AF_ALG base carries the "
-        "argument (a0 = AF_ALG) and the same-pid 5s correlation narrows it",
-        "d3f704de9aa8ca79e9fd20b94254d1ebf60f752bafee68a2c6beaf081a8bf075"),
-    "T1068/dirtypipe_splice_readonly.yml base:dirtypipe_pipe_create": Waiver(
-        "pipe(2)/pipe2(2) is the DirtyPipe setup step; auditd records no descriptor type, so "
-        "the pipe-then-splice sequence on one pid within 5s is the whole signal",
-        "a326cb4dee31ba4faf8865b404af703ccf3538e84f2af02905397d62c5215cf6"),
-    "T1068/dirtypipe_splice_readonly.yml base:dirtypipe_splice": Waiver(
-        "splice(2) is the DirtyPipe page-cache write itself; auditd records no descriptor "
-        "type, so the pipe-then-splice sequence on one pid within 5s is the whole signal",
-        "a326cb4dee31ba4faf8865b404af703ccf3538e84f2af02905397d62c5215cf6"),
-    "T1068/keyring_add_key_burst.yml": Waiver(
-        "add_key(2) itself is the keyring-stuffing primitive; the keyring users are filtered",
-        "c1d0096671aea15afb5a06895b4bb399e006046a57b65cb478abdb6e996be76a"),
-    "T1068/perf_event_open_non_profiler.yml": Waiver(
-        "perf_event_open(2) itself is the escalation surface; profilers are filtered",
-        "dd058958fc30b77e80437825eb503a9ff2a8b403c5ed99b19cd4af3d2410f985"),
-    "T1068/userfaultfd_syscall.yml": Waiver(
-        "userfaultfd(2) itself is the exploit timing primitive and is rare outside CRIU/QEMU",
-        "ada55f947b8af992be5f43d7b7961bfd55b1432904c9918840a2b94fa2368c98"),
-    "T1070/k8s_events_deleted.yml": Waiver(
-        "TRR9010 chokepoint: deleting Events is the evidence removal",
-        "b752f49bb3d0fb27dad9cd7a252e8a8b32a9dc5da3fabd8c9df747048faa6696"),
-    "T1070/k8s_workload_deleted_evidence.yml": Waiver(
-        "TRR9010 low-fidelity fallback by design: any pod/job delete",
-        "9b206ed862e7b36a3b17ab82280c043d90e0f4800f54deb377b51db93c2d6d3e"),
-    "T1098.001/azure_managed_identity_federated_credential_backdoor.yml": Waiver(
-        "the Activity Log carries no issuer/subject, so the FIC write operation is the "
-        "whole signal (TRR9013 procedure C)",
-        "bc64702280f8f8d1b71ea1f889322e6456424efe71995da8d9cb1589931e2229"),
-    "T1098.001/aws_rolesanywhere_trust_anchor_write.yml": Waiver(
-        "TRR9037 surface chokepoint: every Roles Anywhere certificate-persistence procedure "
-        "passes through a trust-anchor/profile write (eventName in the write set); the record "
-        "kind itself is the technique. The graded sibling "
-        "aws_rolesanywhere_trust_anchor_external_ca.yml carries the discriminating "
-        "source.sourceType (external CA)",
-        "57c5fbbded866e16f64acd7127b716d37b71357eb0f642dff652a1373b3df88b"),
-    "T1098.006/k8s_rbac_write.yml": Waiver(
-        "TRR9004 chokepoint: every RBAC-object grant passes through an RBAC write",
-        "2298ffb181b03dc759985927b5a45d711cde1417342620a9670780fd8eb1c7ce"),
-    "T1485/k8s_storage_volume_deleted.yml": Waiver(
-        "TRR9028 chokepoint: a delete/deletecollection of a PVC or PV is the storage "
-        "destruction itself; the storage controllers are filtered by identity",
-        "eb9b2c8742f1c4ed8cc5b8106da70df2b8ce18ec28fc2c9ef32d6659ea32a32b"),
-    "T1490/k8s_snapshot_or_backup_destroyed.yml": Waiver(
-        "TRR9029 chokepoint: deleting a VolumeSnapshot/VolumeSnapshotContent, deleting a "
-        "Velero Schedule/BackupStorageLocation, or creating a Velero DeleteBackupRequest is "
-        "itself the recovery inhibition; the snapshot-controller and the Velero server are "
-        "filtered",
-        "d1ac08254cc145b292d13e58d2da20c520fc5594f1c7ea75e5870db57f1af03c"),
-    "T1098.006/aws_eks_access_entry_write.yml": Waiver(
-        "TRR9032 cloud chokepoint: every EKS access-entry backdoor procedure passes through "
-        "an access-entry/access-policy write (eventName in the write set); the record kind "
-        "itself is the technique. The graded sibling "
-        "aws_eks_access_entry_cluster_admin_policy.yml carries the discriminating policy/scope",
-        "67564f45b6a6eea9ad5d66dca41ef7dc0811fa6f6c136c46cbc88d94e18266da"),
-    "T1546/k8s_admission_webhook_created.yml": Waiver(
-        "TRR9025 chokepoint: creating an admission controller object (a create, or the "
-        "server-side-apply create that is a patch answered 201; K21)",
-        "00eb9aa313f7fb56185913ee8d658f2e6c09e233130e90b11559df560a8042e3"),
-    "T1552.007/k8s_secret_access.yml": Waiver(
-        "TRR9006 chokepoint: every API read of a Secret",
-        "02c75f50efdcbadbde1687c623b0557c797fd190c8ccc2f0a1b4b8421100d596"),
-    "T1552.007/k8s_secret_token_request.yml": Waiver(
-        "TRR9006 fallback: the TokenRequest create itself; system minters are filtered",
-        "9d42e65762b82781163a3f7d7c97d3413c450fa861ffa068b01a716898e54dcb"),
-    "T1557/k8s_service_endpoints_hijacked.yml": Waiver(
-        "TRR9039 chokepoint: a non-controller create/update/patch of a core Endpoints or a "
-        "discovery.k8s.io EndpointSlice is the Service-traffic hijack itself; the endpoint "
-        "controllers are filtered by identity (incl. the apiserver's own "
-        "default/kubernetes endpoint reconciler, system:apiserver)",
-        "fb93a3988a255421400e8be025097704eb09a4dd8001fecbd3da38f7c956d848"),
-    "T1572/k8s_pod_portforward.yml": Waiver(
-        "TRR9026 chokepoint: the pods/portforward subresource is the tunnel",
-        "b3809fdd4a546ec9227d4ee21a639c67d110cf73ed7b965fbc63b6fa95150e2b"),
-    "T1609/k8s_pod_ephemeral_container.yml": Waiver(
-        "TRR9002 strategy 2: a write to pods/ephemeralcontainers is the injection",
-        "d8c58a95b41b744af9e82b72eedd279aaee14a101c7423586bc7ce6f809be5c1"),
-    "T1609/k8s_pod_exec_attach.yml": Waiver(
-        "TRR9002 chokepoint: the pods/exec and pods/attach subresources",
-        "efcf8dad25a63e1bbb805b035d9b8dc596b91679261b33cfc83a2c9f685a173b"),
-    "T1611/setns_namespace_join.yml": Waiver(
-        "setns(2) itself is the namespace-join primitive; container runtimes are filtered",
-        "d52e76374c66d0abf7a0af32e0a7e61b4a0616128e0cf2ae673692c36903f68b"),
-    "T1620/memfd_create_execveat.yml base:memfd_exec_execveat": Waiver(
-        "execveat(2) of the anonymous file is the fileless execution itself; the "
-        "memfd_create-then-execveat sequence on one pid within 10s is the whole signal",
-        "655e1e5a6b78cfe16bb304363669fef0a4af4c23b937f0283f2161ebbe23da8a"),
-    "T1620/memfd_create_execveat.yml base:memfd_exec_memfd_create": Waiver(
-        "memfd_create(2) is the anonymous in-memory file of fileless execution; the "
-        "memfd_create-then-execveat sequence on one pid within 10s is the whole signal",
-        "655e1e5a6b78cfe16bb304363669fef0a4af4c23b937f0283f2161ebbe23da8a"),
-    "T1685/io_uring_setup.yml": Waiver(
-        "creating an io_uring ring is the sensor-evasion surface",
-        "b50573eddab59ad45de592ca2f1fe47f1cdcb700f3440aaf8da792129da08357"),
-    "T1685/k8s_admission_webhook_disabled.yml": Waiver(
-        "TRR9008 chokepoint: any delete/update/patch of an admission control object",
-        "b4763cb3de364ecf10d4c72b2406d9a2c55323b79f51bc8ec2eb223d173250b8"),
-}
-
-
+#
 # R4: a rule that keys on a PLATFORM's naming convention, which the emulation's
 # identity embeds after the emulation name (AWS's console names an identity pool's
 # guest role Cognito_<pool>Unauth_Role). The rename test cannot tell that part of
 # the token from the emulation's own naming, so a human names the convention's
 # substrings (`keep`); the rename keeps them and renames every other character.
-PLATFORM_NAMING = {
-    "T1078.004/aws_cognito_unauthenticated_identity_use.yml": Waiver(
-        "the Cognito console names an identity pool's guest role Cognito_<pool>Unauth_Role "
-        "(Amplify: ...-unauthRole); the rule keys on that convention by design and documents "
-        "a renamed guest role as a miss. The emulation's pool name is trr9016Pool, so its "
-        "role is Cognito_trr9016PoolUnauth_Role",
-        "665831c4b77beacc294c500847e49abd330e02ae27a9625a7766ae71e291042c",
-        keep=("Unauth",)),
-}
+
+PROOF = os.path.join(REPO, "detections", "proof")
+# `check` of a sidecar waiver -> the table that holds it.
+WAIVER_CHECKS = {"compile_only": "COMPILE_ONLY", "chokepoint": "CHOKEPOINT",
+                 "presence": "PRESENCE", "naming": "PLATFORM_NAMING"}
+_WAIVER_KEYS = {"check", "reason", "digest", "base", "keep", "owner", "expires"}
+
+
+def _waiver_fault(entry, today):
+    """What is wrong with one waiver of a sidecar, or None."""
+    if not isinstance(entry, dict) or set(entry) - _WAIVER_KEYS:
+        return "want the keys check, reason, digest, owner, expires and, optionally, base and keep"
+    if entry.get("check") not in WAIVER_CHECKS:
+        return f"`check` must be one of {', '.join(WAIVER_CHECKS)}"
+    for key in ("reason", "digest", "owner"):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            return f"no `{key}`" + (" (the person or team that approved the waiver)"
+                                    if key == "owner" else "")
+    if "base" in entry and (not isinstance(entry["base"], str) or not entry["base"]):
+        return "`base` must be the name of a correlation base"
+    keep = entry.get("keep", [])
+    if not isinstance(keep, list) or not all(isinstance(k, str) and k for k in keep):
+        return "`keep` must be a list of substrings"
+    expires = entry.get("expires")
+    if isinstance(expires, datetime) or not isinstance(expires, (str, date)):
+        return "no `expires` (a date, YYYY-MM-DD)"
+    try:
+        last = expires if isinstance(expires, date) else date.fromisoformat(expires)
+    except ValueError:
+        return "`expires` must be a date, YYYY-MM-DD"
+    if last < today:
+        return (f"the waiver expired on {last.isoformat()}: a person renews it (a new "
+                "`expires`), or the waiver goes")
+    return None
+
+
+def load_waivers(root=None, today=None):
+    """({table name: {key: Waiver}}, problems) from `waivers` of each proof sidecar.
+    A key is the rule ('<technique>/<file>.yml'), or '<rule> base:<name>' for one
+    base of a correlation rule. A waiver with a problem (also one that expired) is in
+    no table, so it excuses nothing, and its problem fails the run."""
+    root = PROOF if root is None else root
+    today = today or date.today()
+    tables = {name: {} for name in WAIVER_CHECKS.values()}
+    problems = []
+    for path in sorted(glob.glob(os.path.join(root, "*", "*.proof.yml"))):
+        name = os.path.relpath(path, root).replace(os.sep, "/")
+        shown = f"detections/proof/{name}"
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            problems.append(f"{shown}: not YAML that the gate can read ({type(exc).__name__})")
+            continue
+        if doc is None:
+            continue
+        if not isinstance(doc, dict):
+            problems.append(f"{shown}: the sidecar is not a mapping")
+            continue
+        if "waivers" not in doc:
+            continue
+        if not isinstance(doc["waivers"], list):
+            problems.append(f"{shown}: `waivers` must be a list")
+            continue
+        rule = name[:-len(".proof.yml")] + ".yml"
+        for n, entry in enumerate(doc["waivers"]):
+            fault = _waiver_fault(entry, today)
+            if fault:
+                problems.append(f"{shown} waiver {n}: {fault}")
+                continue
+            table = tables[WAIVER_CHECKS[entry["check"]]]
+            key = rule + (f" base:{entry['base']}" if entry.get("base") else "")
+            if key in table:
+                problems.append(f"{shown} waiver {n}: a second {entry['check']} waiver for {key}")
+                continue
+            table[key] = Waiver(entry["reason"], entry["digest"], tuple(entry.get("keep", ())))
+    return tables, problems
+
+
+_TABLES, WAIVER_PROBLEMS = load_waivers()
+COMPILE_ONLY = _TABLES["COMPILE_ONLY"]
+CHOKEPOINT = _TABLES["CHOKEPOINT"]
+PRESENCE = _TABLES["PRESENCE"]
+PLATFORM_NAMING = _TABLES["PLATFORM_NAMING"]
 
 WAIVERS = (("COMPILE_ONLY", COMPILE_ONLY), ("CHOKEPOINT", CHOKEPOINT), ("PRESENCE", PRESENCE),
            ("PLATFORM_NAMING", PLATFORM_NAMING))
@@ -584,8 +555,8 @@ def check_waiver_digest(r, check, table, key, path):
                   f"correlation now digest to {now}: the rule changed since a human approved "
                   f"the waiver ({waiver.why}), so the waiver no longer excuses it. A human "
                   "re-reviews the changed rule and, if the reason still holds, re-approves it "
-                  f"by setting the entry's digest to \"{now}\" in check_sufficiency.py (a "
-                  "protected path); otherwise revert the rule change")
+                  f"by setting the digest of the waiver to \"{now}\" in the proof sidecar of the "
+                  "rule (detections/proof/, a protected path); otherwise revert the rule change")
     return False
 
 
@@ -1112,7 +1083,7 @@ def _no_near_miss_hint(rule, key, target, dropped, filters, lone, cloud_fixture,
                 "itself is the technique may a human list the rule in CHOKEPOINT" \
                 + (" and in PRESENCE" if len(selected) == 1 and not rule.negated_atoms()
                    and not exclude else "") \
-                + " in check_sufficiency.py, with the reason"
+                + " in the proof sidecar of the rule (detections/proof/), with the reason"
         return text + (f"; then add {trip}" if trip else "")
     keyed = [a for a in rule.atoms if a in exclude] if name_keyed else []
     if keyed and not filters:
@@ -1137,8 +1108,8 @@ def _no_near_miss_hint(rule, key, target, dropped, filters, lone, cloud_fixture,
         return text  # a discriminating item left out by `exclude` may still be broken
     if len(selected) == 1 and not exclude:
         return text + ", and it has one positive item (items that hold on an empty record " \
-            "aside), so a human may list it in PRESENCE in check_sufficiency.py, with the " \
-            "reason; its proof is then the positive and its benign-corpus budget"
+            "aside), so a human may list it in PRESENCE in the proof sidecar of the rule " \
+            "(detections/proof/), with the reason; its proof is then the positive and its benign-corpus budget"
     # A pure-surface rule here is in CHOKEPOINT, so any negative counts for it.
     text += ", so no negative can break " + ("a discriminating item" if disc else "an item") \
         + " or a filter: "
@@ -1763,7 +1734,8 @@ def check_rule(path, positives, cloud, proven=None, atomics=None):
     if r.positives:
         if r.compile_only:
             r.warn("R1", f"listed in COMPILE_ONLY but registered in {', '.join(r.positives)}; "
-                         "remove the stale waiver from check_sufficiency.py")
+                         "remove the stale waiver from the proof sidecar of the rule "
+                         "(detections/proof/)")
     elif r.compile_only:
         if not r.sidecar_positive:
             r.fail("R1", "COMPILE_ONLY waives the missing CI telemetry, not the positive, and "
@@ -1774,7 +1746,8 @@ def check_rule(path, positives, cloud, proven=None, atomics=None):
         r.fail("R1", "no registered positive: register the rule and its emulation in "
                      f"{REGISTER_HINT.get(r.platform, 'a validator MANIFEST')}; for a "
                      "documented telemetry gap a human may add it to COMPILE_ONLY in "
-                     "check_sufficiency.py with the reason (it then needs a sidecar positive)")
+                     "the proof sidecar of the rule (detections/proof/) with the reason (it "
+                     "then needs a sidecar positive)")
     if r.compile_only:
         check_waiver_digest(r, "R1", COMPILE_ONLY, r.key, path)
     check_logsource(r, rule, (proven or {}).get(r.key, []))
@@ -1794,23 +1767,24 @@ def check_rule(path, positives, cloud, proven=None, atomics=None):
                      "that an argument of the technique is load-bearing. This is the shape a "
                      "rule takes when it loses its argument (an `a0`, a provenance field, a "
                      "policy pattern): restore it. Only if the record kind itself is the "
-                     "technique may a human list the rule in CHOKEPOINT in check_sufficiency.py, "
-                     "with the reason")
+                     "technique may a human list the rule in CHOKEPOINT in the proof sidecar "
+                     "of the rule (detections/proof/), with the reason")
     if r.key in CHOKEPOINT and rule.is_correlation:
         r.warn("R2", "CHOKEPOINT lists the correlation itself, but R2 runs on each base: name "
                      f"the base (\"{r.key} base:<name>\") or remove the stale waiver from "
-                     "check_sufficiency.py")
+                     "the proof sidecar of the rule (detections/proof/)")
     elif r.key in CHOKEPOINT and not pure_surface:
         r.warn("R2", "listed in CHOKEPOINT but the rule has discriminating items ("
                      + ", ".join(a for a in rule.atoms if a in disc)
-                     + "); remove the stale waiver from check_sufficiency.py")
+                     + "); remove the stale waiver from the proof sidecar of the rule "
+                     "(detections/proof/)")
     presence = (len([a for a in rule.positive_atoms() if a not in getattr(rule, "vacuous", ())])
                 == 1 and not rule.negated_atoms()) if not rule.is_correlation else False
     if r.key in PRESENCE and not presence:
         # The R2 hint (_negative_hint) says which negative, if any, the rule can have.
         r.warn("R2", "listed in PRESENCE but the rule has more than one positive item or a "
                      "filter, so PRESENCE does not cover it: remove the stale waiver from "
-                     "check_sufficiency.py (an R2 failure, if the rule has one, says what "
+                     "the proof sidecar of the rule (an R2 failure, if the rule has one, says what "
                      "negative it needs)")
     if not r.negatives and r.key in PRESENCE and presence:
         r.warn("R2", "presence rule (PRESENCE waiver): no negative can be one item flip from "
@@ -1883,11 +1857,11 @@ def check_bases(r, rule):
                          "shape a base takes when it loses its argument (an `a0`, a protocol, a "
                          "flag): restore it. Only if the record kind itself is that step of the "
                          f"technique may a human list \"{key}\" in CHOKEPOINT in "
-                         "check_sufficiency.py, with the reason")
+                         "the proof sidecar of the rule (detections/proof/), with the reason")
         elif disc and key in CHOKEPOINT:
             r.warn("R2", f"CHOKEPOINT lists `{key}` but the base has discriminating items ("
                          + ", ".join(disc) + "); remove the stale waiver from "
-                         "check_sufficiency.py")
+                         "the proof sidecar of the rule (detections/proof/)")
         if disc:
             needs[ref] = list(disc) + list(filters)
     return needs
@@ -2108,6 +2082,7 @@ def run(selected=None):
     known = {r.key: r.rule for r in reports}
     for key in sorted(set(positives) - set(known)):
         errors.append(f"a validator MANIFEST registers {key}, which does not exist")
+    errors += WAIVER_PROBLEMS
     for name, table in WAIVERS:
         for key in sorted(table):
             rule, base = waiver_rule(key)

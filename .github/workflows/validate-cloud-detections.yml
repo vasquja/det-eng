@@ -7,7 +7,8 @@ name: validate-cloud-detections
 #   The benign baseline must also be hard: a near-miss or a filtered record of the rule
 #   that differs from the attack in a discriminating field (roadmap item R2e). That
 #   check reads SURFACE_FIELDS and CHOKEPOINT of check_sufficiency.py, so that file
-#   (and rule_cases.py, which it imports) is in the two path lists below.
+#   (and rule_cases.py, which it imports) is in the two path lists below. CHOKEPOINT
+#   comes from the waivers of the proof sidecars, so detections/proof/ is there too.
 #
 # Cloud has no free CI target, so each technique ships committed CloudTrail / Entra /
 # Azure-Activity / GCP-Audit fixtures (an ATTACK set and a hard BENIGN baseline) under
@@ -35,6 +36,7 @@ on:
       - 'detections/sigma_eval.py'
       - 'detections/sigma_explain.py'
       - 'detections/check_sufficiency.py'
+      - 'detections/proof/**'
       - 'detections/rule_cases.py'
       - 'detections/requirements.txt'
       - 'atomics/T1552.005/**'
@@ -112,6 +114,7 @@ jobs:
             'detections/sigma_eval.py' \
             'detections/sigma_explain.py' \
             'detections/check_sufficiency.py' \
+            'detections/proof/' \
             'detections/rule_cases.py' \
             'detections/requirements.txt' \
             'atomics/T1552.005/' \

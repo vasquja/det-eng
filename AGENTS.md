@@ -42,7 +42,9 @@ A detection change is done only when CI shows all of these:
    one near-miss: a variant that shares the chokepoint but breaks one required
    field (declared in `breaks`), which `rule_cases.py` proves is the single flip
    that would fire the rule. `check_sufficiency.py` fails a rule with no verified
-   near-miss or filtered negative, or one that keys on the emulation's names.
+   near-miss or filtered negative, or one that keys on the emulation's names. A
+   waiver of that gate is an entry of `waivers` in the proof sidecar of the rule
+   (`detections/proof/`), with an owner and a date that has not passed.
    In CI, `check_mutants.py` fails a change to a rule's logic that no case, fixture
    or corpus record tells apart from the base rule.
 4. **Stays within its benign budget.** `score_benign.py --check --enforce` passes:
@@ -158,11 +160,12 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
-# The proof sidecars of detproof (detections/proof/): the same as the registries, with owners and dates.
-# The budget and the expected differences of a rule are only there: score_benign.py and
-# check_variants.py read them, with the owner (and the expires date of a budget)
+# The proof sidecars of detproof (detections/proof/): the decisions of a person, with owners and dates.
+# The waivers, the budget and the expected differences of a rule are only there:
+# check_sufficiency.py, score_benign.py and check_variants.py read them, with the owner
+# (and the expires date of a waiver and of a budget). The evidence is the same as the cloud MANIFEST
 python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a hard gate)
-python3 detections/detproof_view.py --write-proofs   # after a change to a registry; a new entry needs --owner and --expires from a person
+python3 detections/detproof_view.py --write-proofs   # after a change to the cloud MANIFEST; a new entry needs --owner and --expires from a person
 
 # The detproof shadow run (report only; needs detections/requirements-detproof.txt)
 python3 detections/detproof_view.py --out /tmp/view   # a detproof project of this repository

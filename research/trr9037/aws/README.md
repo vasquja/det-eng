@@ -276,8 +276,8 @@ because CloudTrail writes `errorCode` only on an error. This covers Procedures A
 fires on **any** trust-anchor or profile write (`CreateTrustAnchor`, `UpdateTrustAnchor`,
 `EnableTrustAnchor`, `CreateProfile`, `UpdateProfile`, `EnableProfile`), no `errorCode`. It
 is pure-surface — it keys only on the record kind — so it carries a **human-approved**
-`CHOKEPOINT` waiver in
-[`detections/check_sufficiency.py`](../../../detections/check_sufficiency.py) (proposed in
+`chokepoint` waiver in
+its [proof sidecar](../../../detections/proof/) (proposed in
 the pull request) and must be baselined by the IAM principals that manage Roles Anywhere.
 It covers Procedure C and backstops A and B.
 

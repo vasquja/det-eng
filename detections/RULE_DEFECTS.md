@@ -2360,8 +2360,8 @@ the current ones.
 - **Problem**: the rule finds the guest role by the console's naming
   (`Cognito_<pool>Unauth_Role`, Amplify's `...-unauthRole`), so a pool whose guest role
   has a site-specific name is missed. The rule's description says so.
-- **Evidence**: the `PLATFORM_NAMING` waiver in
-  [`check_sufficiency.py`](check_sufficiency.py) keeps only `Unauth` through the
+- **Evidence**: the `naming` waiver in the
+  [proof sidecar](proof/) of the rule keeps only `Unauth` through the
   rename test for this reason. [TRR9016](../research/trr9016/aws/README.md) (Blind spots)
   sets out what the documents confirm: the guest fact is the token's `amr` claim, which
   no documented default-trail field carries. Two points are **unverified**: what
@@ -2754,8 +2754,8 @@ points here.
 
 ## Closing an entry
 
-1. Fix the rule. If check-sufficiency waives the rule (`CHOKEPOINT`, `PRESENCE`,
-   `COMPILE_ONLY`, `PLATFORM_NAMING`), the edit changes its digest, and a human
+1. Fix the rule. If check-sufficiency waives the rule (a `chokepoint`, `presence`,
+   `compile_only` or `naming` waiver of its proof sidecar), the edit changes its digest, and a human
    re-approves the waiver.
 2. Turn the evidence into a case: the probe or the KNOWN MISS confounder becomes a
    positive (false negative), or a filtered, near-miss or benign case (false

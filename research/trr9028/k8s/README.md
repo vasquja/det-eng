@@ -212,8 +212,8 @@ Background** (`namespace-controller`'s `deletecollection`, `generic-garbage-coll
 `persistent-volume-binder`, and the kind CSI provisioner) by `user.username`, and a
 server-side dry run by the `DeleteOptions` body. It does **not** key on the object name
 (attacker-chosen). Every positive item is a surface field (the record kind itself is
-the technique), so the rule carries a human-approved `CHOKEPOINT` waiver in
-`check_sufficiency.py`.
+the technique), so the rule carries a human-approved `chokepoint` waiver in
+its proof sidecar (`detections/proof/`).
 
 Scope: the filter reads only the identity, so a delete sent with a stolen provisioner
 or controller token is filtered too, and on a managed platform the CSI provisioner's

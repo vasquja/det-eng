@@ -46,19 +46,23 @@ class ProofSidecars(gatelib.GateCase):
         self.assert_accepts(self.check(good),
                             rf"^OK: {len(sidecars)} proof sidecar\(s\) say what the registries say")
 
-    def test_rejects_waiver_digest_changed_in_the_registry_only(self):
+    def test_rejects_evidence_changed_in_the_sidecar_only(self):
+        """The evidence of a cloud rule still has a registry (the MANIFEST of
+        validate_cloud_detections.py, which the cloud validator reads): a sidecar that
+        names another fixture disagrees with it."""
         tree = self.tree()
-        tree.replace("detections/check_sufficiency.py",
-                     "d52e76374c66d0abf7a0af32e0a7e61b4a0616128e0cf2ae673692c36903f68b",
-                     "0" * 64)
+        text = tree.read(PUBLIC)
+        line = next(x for x in text.splitlines() if x.startswith("  benign: "))
+        tree.replace(PUBLIC, line + "\n", line[:-len(".json")] + "-other.json\n")
         self.assert_rejects(self.check(tree),
-                            rf"^FAIL  {SETNS}: waivers and the registries disagree$")
+                            rf"^FAIL  {PUBLIC}: evidence and the registries disagree$")
 
-    def test_rejects_waiver_reason_changed_in_the_sidecar_only(self):
+    def test_control_waiver_has_no_registry(self):
+        """CONTROL: the sidecar is the source of a waiver (check_sufficiency.py reads
+        it), so a changed reason is not a disagreement."""
         tree = self.tree()
         tree.replace(SETNS, "container runtimes are filtered", "all is well")
-        self.assert_rejects(self.check(tree),
-                            rf"^FAIL  {SETNS}: waivers and the registries disagree$")
+        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\) ")
 
     def test_control_budget_has_no_registry(self):
         """CONTROL: the sidecar is the source of a budget (score_benign.py reads it), so
@@ -106,8 +110,8 @@ class ProofSidecars(gatelib.GateCase):
 
     def test_rejects_missing_sidecar(self):
         tree = self.tree()
-        tree.remove(SETNS)
-        self.assert_rejects(self.check(tree), rf"^FAIL  {SETNS}: the registries hold entries for "
+        tree.remove(PUBLIC)
+        self.assert_rejects(self.check(tree), rf"^FAIL  {PUBLIC}: the registries hold entries for "
                                               r"the rule, and the sidecar is missing$")
 
     def test_rejects_sidecar_for_no_rule(self):

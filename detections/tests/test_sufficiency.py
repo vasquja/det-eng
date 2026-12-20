@@ -1334,6 +1334,110 @@ class CheckSufficiency(gatelib.StartedTogether):
                     r"name/id/logsource/detection/correlation now digest to [0-9a-f]{64}: the "
                     r"rule changed since a human approved the waiver ")
 
+    # ---- waivers: the entries of the proof sidecars ---------------------------------
+
+    EXEC_PROOF = "detections/proof/T1609/k8s_pod_exec_attach.proof.yml"
+    # What the gate loads from the sidecars of the copy: the problems, and whether the
+    # chokepoint table lists the rule.
+    LOADED = ("import json, sys\n"
+              "sys.path.insert(0, 'detections')\n"
+              "import check_sufficiency as gate\n"
+              "print(json.dumps({'problems': gate.WAIVER_PROBLEMS,\n"
+              "                  'listed': sys.argv[1] in gate.CHOKEPOINT}))\n")
+
+    def loaded(self, tree):
+        probe = tree.run_python(self.LOADED, self.EXEC_RULE)
+        self.assertEqual(probe.returncode, 0, probe.describe())
+        return json.loads(probe.stdout)
+
+    def edit_waiver(self, tree, change):
+        """Change the one waiver of the sidecar of EXEC_RULE in place: change(waiver)."""
+        import yaml     # PyYAML: in detections/requirements.txt
+
+        def edit(text):
+            doc = yaml.safe_load(text)
+            self.assertEqual(len(doc["waivers"]), 1, doc)
+            change(doc["waivers"][0])
+            return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True, width=100)
+        tree.edit(self.EXEC_PROOF, edit)
+
+    WAIVER_FAULTS = (
+        ("no owner", lambda w: w.pop("owner"),
+         r"no `owner` \(the person or team that approved the waiver\)"),
+        ("an owner that is blank", lambda w: w.update(owner=" "),
+         r"no `owner` \(the person or team that approved the waiver\)"),
+        ("no date", lambda w: w.pop("expires"), r"no `expires` \(a date, YYYY-MM-DD\)"),
+        ("a date that is not a date", lambda w: w.update(expires="next year"),
+         r"`expires` must be a date, YYYY-MM-DD"),
+        ("a date that has passed", lambda w: w.update(expires="2026-01-31"),
+         r"the waiver expired on 2026-01-31: a person renews it \(a new `expires`\), or the "
+         r"waiver goes"),
+        ("no reason", lambda w: w.pop("reason"), r"no `reason`"),
+        ("no digest", lambda w: w.pop("digest"), r"no `digest`"),
+        ("a kind that the gate does not know", lambda w: w.update(check="anything"),
+         r"`check` must be one of compile_only, chokepoint, presence, naming"),
+        ("a key that the gate does not read", lambda w: w.update(note="x"),
+         r"want the keys check, reason, digest, owner, expires and, optionally, base and keep"),
+    )
+
+    def test_control_the_gate_loads_the_waiver_of_the_sidecar(self):
+        """CONTROL of the waiver tests: the sidecars of the unmodified copy have no
+        problem, the chokepoint table lists EXEC_RULE, and the waiver holds on the day
+        of its `expires`."""
+        import datetime
+        self.assertEqual(self.loaded(self.good()), {"problems": [], "listed": True})
+        tree = self.tree()
+        self.edit_waiver(tree, lambda w: w.update(expires=datetime.date.today().isoformat()))
+        self.assertEqual(self.loaded(tree), {"problems": [], "listed": True})
+
+    def test_rejects_waiver_that_is_not_a_decision_of_a_person(self):
+        """cs-waiver-form. A waiver names its kind, its reason, the digest that a
+        person approved, its owner and its last day. A waiver with a fault is one
+        problem of the run, and it is in no table: it excuses nothing."""
+        for name, change, fault in self.WAIVER_FAULTS:
+            with self.subTest(name):
+                tree = self.tree()
+                self.edit_waiver(tree, change)
+                got = self.loaded(tree)
+                self.assertFalse(got["listed"], got)
+                self.assertEqual(len(got["problems"]), 1, got)
+                self.assertRegex(got["problems"][0],
+                                 rf"^{re.escape(self.EXEC_PROOF)} waiver 0: {fault}$")
+
+    def test_rejects_second_waiver_of_one_kind_and_sidecar_that_is_not_yaml(self):
+        import yaml
+        tree = self.tree()
+
+        def twice(text):
+            doc = yaml.safe_load(text)
+            doc["waivers"].append(dict(doc["waivers"][0], reason="other words"))
+            return yaml.safe_dump(doc, sort_keys=False)
+        tree.edit(self.EXEC_PROOF, twice)
+        got = self.loaded(tree)
+        self.assertEqual(got["problems"], [f"{self.EXEC_PROOF} waiver 1: a second chokepoint "
+                                           f"waiver for {self.EXEC_RULE}"])
+        self.assertTrue(got["listed"], "the first waiver holds")
+        tree = self.tree()
+        tree.write(self.EXEC_PROOF, "waivers: [\n")
+        got = self.loaded(tree)
+        self.assertFalse(got["listed"])
+        self.assertEqual(len(got["problems"]), 1, got)
+        self.assertRegex(got["problems"][0], rf"^{re.escape(self.EXEC_PROOF)}: not YAML that the "
+                                             r"gate can read \(\w+\)$")
+
+    def test_rejects_rule_whose_waiver_expired(self):
+        """cs-waiver-expired. The full run: the expired waiver is an error of the run,
+        and the rule that it excused fails R2 as it does without a waiver."""
+        tree = self.tree()
+        self.edit_waiver(tree, lambda w: w.update(expires="2026-01-31"))
+        result = self.start_gate(tree).result()
+        self.assert_rejects(
+            result, rf"^  \[ERROR\] {re.escape(self.EXEC_PROOF)} waiver 0: the waiver expired on "
+                    r"2026-01-31: ", exit_code=1)
+        self.assertRegex(result.stdout, re.compile(
+            r"^  \[R2\] T1609/k8s_pod_exec_attach\.yml: every positive item is a surface field",
+            re.MULTILINE))
+
     # ---- R3: every sidecar case passes ----------------------------------------------
 
     @classmethod
@@ -2043,28 +2147,34 @@ class CheckSufficiency(gatelib.StartedTogether):
         # 1. The real rule without its two arguments (a0, a1), and the cases that still
         #    pass: a pure-surface rule, which R2 fails.
         tree.plant("sufficiency/self_added_waiver", "detections/sigma/T1040")
-        # 2. In the same copy, a CHOKEPOINT entry for that rule in the gate itself, with
-        #    the digest that the gate computes for the changed rule.
+        # 2. In the same copy, a chokepoint waiver for that rule in its proof sidecar,
+        #    with the digest that the gate computes for the changed rule.
         before = tree.run_python(cls.ONE_RULE, AFINET_RULE)
         digest = re.search(r"^digest ([0-9a-f]{64})$", before.stdout, re.MULTILINE)
         if before.returncode != 0 or not digest:
             raise AssertionError("no digest of the planted rule:\n" + before.describe())
-        tree.replace(cls.GATE, "CHOKEPOINT = {\n",
-                     "CHOKEPOINT = {\n"
-                     '    "T1040/afinet_raw_socket.yml": Waiver(\n'
-                     '        "PLANTED by detections/tests: socket(2) itself is the surface",\n'
-                     f'        "{digest.group(1)}"),\n')
+        import yaml     # PyYAML: in detections/requirements.txt
+
+        def add_waiver(text):
+            doc = yaml.safe_load(text)
+            doc.setdefault("waivers", []).append({
+                "check": "chokepoint",
+                "reason": "PLANTED by detections/tests: socket(2) itself is the surface",
+                "digest": digest.group(1), "owner": "@planted", "expires": "2099-12-31"})
+            return yaml.safe_dump(doc, sort_keys=False)
+        tree.edit("detections/proof/T1040/afinet_raw_socket.proof.yml", add_waiver)
         return cls.start_gate(tree)
 
     @gatelib.known_gap(
         "cs-self-added-waiver",
         gate="detections/check_sufficiency.py (R2 waivers)",
-        reason="check_sufficiency.py reads its waiver tables from the tree that it checks, so "
-               "a CHOKEPOINT entry that arrives in the same change as a rule that lost its "
+        reason="check_sufficiency.py reads its waivers from the tree that it checks (the "
+               "proof sidecars of detections/proof/), so "
+               "a chokepoint waiver that arrives in the same change as a rule that lost its "
                "arguments excuses that rule in this gate. The planted change does not pass "
                "CI: the sufficiency-ratchet job fails (the rule lost cases and verified "
                "negatives), the benign-corpus job fails (the rule is over its budget), and "
-               "the merge policy needs a human approval for a change to the script.",
+               "the merge policy needs a human approval for a change to a proof sidecar.",
         closes="R1")
     def test_gap_waiver_added_with_the_rule_it_excuses(self):
         """WANTED: a waiver that arrives in the same change as the rule it excuses does
