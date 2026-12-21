@@ -98,7 +98,7 @@ For any TRR or new detection, load the `trr` skill first:
 | Sigma rule | `detections/sigma/<ATT&CK-ID>/*.yml`, `status: experimental` |
 | Rule cases | `detections/sigma/<ATT&CK-ID>/<stem>.cases.jsonl`: positive, near-miss, filtered, confounder and benign cases |
 | Cloud fixtures | `detections/cloud/fixtures/<trr>/`: attack + benign |
-| Validator entry | The `MANIFEST` list in the matching `detections/validate_*.py`. Cloud: add the entry in the change that adds its rule and its two fixtures; when the rule file is in the tree, a missing fixture fails the run. |
+| Validator entry | The `MANIFEST` list in the matching `detections/validate_*.py`. Cloud: the list is the `evidence` of the proof sidecars, so the entry (`trr`, `provider`, `note`, `attack`, `benign`, `marker`) goes in `detections/proof/<ATT&CK-ID>/<stem>.proof.yml`; add it in the change that adds its rule and its two fixtures; when the rule file is in the tree, a missing fixture fails the run. |
 | CI wiring | In the matching `.github/workflows/validate-*.yml`, add the new `detections/sigma/<ATT&CK-ID>/` and `atomics/<ATT&CK-ID>/` paths to both the `push: paths:` list and the `changes`-job pattern list. Keep the two in sync, or the PR skips behavioral validation. In `validate-apiserver-detections.yml` the `changes` job has a third list, step `r` (it gates `validate-apiserver-recommended`): add the two prefixes there too, and add the new emulate step to `validate-recommended` as an alias (`*apiserver-emulate-NNNN`). The gate test `test_suite.ValidatorSelection` checks that the lists agree; that they hold each rule file of the validator's `MANIFEST` and `MISS_MANIFEST` with its atomics folder, each local module that a script of the job imports, each path under `detections/`, `atomics/` or `.github/` that a step names or a kind config mounts, and the workflow; that each `git diff` of a `changes` job passes `--no-renames`; and that a validator job runs when its `changes` job fails. Its class docstring says what the test does not see (for example the files that a soft shadow step reads, and the names that the import guard of `sigma_eval.py` lists). |
 
 ## Conventions
@@ -160,12 +160,12 @@ python3 detections/check_external_records.py --base-report BASE.json   # exit 1 
 
 python3 -B detections/tests/gatelib.py --run   # gate tests: each gate rejects its planted bad artifacts
 
-# The proof sidecars of detproof (detections/proof/): the decisions of a person, with owners and dates.
-# The waivers, the budget and the expected differences of a rule are only there:
-# check_sufficiency.py, score_benign.py and check_variants.py read them, with the owner
-# (and the expires date of a waiver and of a budget). The evidence is the same as the cloud MANIFEST
+# The proof sidecars of detproof (detections/proof/), written by hand: the evidence of a cloud
+# rule, and the decisions of a person with owners and dates. They are the only source:
+# validate_cloud_detections.py reads the evidence, and check_sufficiency.py, score_benign.py and
+# check_variants.py read the waivers, the budget and the expected differences, with the owner
+# (and the expires date of a waiver and of a budget)
 python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a hard gate)
-python3 detections/detproof_view.py --write-proofs   # after a change to the cloud MANIFEST; a new entry needs --owner and --expires from a person
 
 # The detproof shadow run (report only; needs detections/requirements-detproof.txt)
 python3 detections/detproof_view.py --out /tmp/view   # a detproof project of this repository

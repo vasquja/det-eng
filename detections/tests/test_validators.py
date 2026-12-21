@@ -449,9 +449,21 @@ class CloudValidator(gatelib.GateCase):
     AZURE_ATTACK = "detections/cloud/fixtures/trr9036/attack.json"
     AZURE_BENIGN = "detections/cloud/fixtures/trr9036/benign.json"
 
+    # The proof sidecar of RULE, which holds its evidence entry.
+    PROOF = "detections/proof/T1078.004/aws_leaked_access_key_recon.proof.yml"
+
     def manifest_rules(self, tree):
-        """The (folder, rule file) pairs of the gate's MANIFEST, read from its source."""
-        return set(in_source(tree, self.GATE, r'^\s+\("TRR\d+", "(T[\d.]+)", "([^"]+\.yml)",'))
+        """The (folder, rule file) pairs of the gate's MANIFEST, read from its source:
+        the proof sidecars of the copy that hold `evidence`."""
+        rules = set()
+        for rel in tree.glob("detections/proof/*/*.proof.yml"):
+            if re.search(r"^evidence:$", tree.read(rel), re.MULTILINE):
+                folder, name = rel.split("/")[-2:]
+                rules.add((folder, name[:-len(".proof.yml")] + ".yml"))
+        if not rules:
+            raise AssertionError("no proof sidecar of the copy holds `evidence`: the count "
+                                 "for the control cannot be taken from the tree")
+        return rules
 
     @staticmethod
     def not_hard(row, fixture):
@@ -628,7 +640,8 @@ class CloudValidator(gatelib.GateCase):
         # baseline that MANIFEST names for its negative control is not.
         self.assertTrue(tree.exists(self.RULE) and tree.exists(self.ATTACK))
         self.assertFalse(tree.exists(self.BENIGN))
-        self.assertIn(f'"{self.BENIGN.split("fixtures/")[1]}"', tree.read(self.GATE))
+        self.assertIn(f'  benign: ../../cloud/fixtures/{self.BENIGN.split("fixtures/")[1]}\n',
+                      tree.read(self.PROOF))
         result = self.rejected_as_unproven(tree, self.MISSING.format("benign", "benign"))
         # The gate reached the rule (it compiled it) and gave it no PASS: nothing in
         # this run proved the rule. It judged every other rule of MANIFEST.
@@ -644,13 +657,79 @@ class CloudValidator(gatelib.GateCase):
             r"(fixture|benign\.json)",
             exit_code=1)
 
+    # One planted fault of the evidence entry of RULE in its proof sidecar: (name, the
+    # text to replace, the new text, the problem that the loader gives).
+    EVIDENCE_FAULTS = (
+        ("no provider", "  provider: AWS\n", "",
+         r"want the keys trr, provider, note, attack, benign and marker; got "
+         r"attack, benign, marker, note, trr"),
+        ("a provider that is none of the three", "  provider: AWS\n", "  provider: Oracle\n",
+         r"`provider` is 'Oracle', not one of AWS, Azure, GCP"),
+        ("a report id of another form", "- trr: TRR9012\n", "- trr: TRR12\n",
+         r"`trr` is 'TRR12', not TRR9NNN"),
+        ("a key that the loader does not know", "  provider: AWS\n",
+         "  provider: AWS\n  gate: none\n",
+         r"want the keys trr, provider, note, attack, benign and marker; got .*\bgate\b.*"),
+        ("a fixture outside the fixtures folder",
+         "  benign: ../../cloud/fixtures/trr9012/benign.json\n",
+         "  benign: ../../cloud/fixtures/../../sigma/T1078.004/x.json\n",
+         r"`benign` is '[^']+': the path leaves detections/cloud/fixtures/"),
+        ("a fixture path of another root",
+         "  attack: ../../cloud/fixtures/trr9012/attack.json\n",
+         "  attack: detections/cloud/fixtures/trr9012/attack.json\n",
+         r"`attack` is '[^']+': want a path that starts with \.\./\.\./cloud/fixtures/"),
+        ("a marker without fields", "    fields:\n    - userIdentity.userName\n"
+                                    "    - userIdentity.arn\n", "    fields: []\n",
+         r"`marker\.fields` is not a list of one field name or more"),
+    )
+
+    def test_rejects_evidence_entry_that_the_loader_cannot_read(self):
+        """The MANIFEST is the `evidence` of the proof sidecars. An entry that is not
+        complete is in no row of the run, so the run fails and names it: with
+        --dry-run, without it, and with --report."""
+        for name, old, new, problem in self.EVIDENCE_FAULTS:
+            with self.subTest(name):
+                tree = self.tree()
+                tree.replace(self.PROOF, old, new)
+                line = rf"^ERROR manifest {re.escape(self.PROOF)}: evidence entry 1: {problem}$"
+                self.assert_rejects(tree.run(self.GATE, "--dry-run"), line, exit_code=1)
+                result = tree.run(self.GATE)
+                self.assert_rejects(result, line, exit_code=1)
+                self.assert_saw(result, r"^FAILED: 1 evidence entr\(ies\) of a proof sidecar "
+                                        r"cannot be read")
+                self.assertNotRegex(result.stdout, r"(?m)^PASS +\[TRR9012\b")
+                self.assert_rejects(tree.run(self.GATE, "--report"), line, exit_code=1)
+
+    def test_rejects_proof_sidecar_that_is_not_yaml_and_evidence_that_is_no_list(self):
+        tree = self.tree()
+        tree.write(self.PROOF, "evidence: [\n")
+        self.assert_rejects(tree.run(self.GATE),
+                            rf"^ERROR manifest {re.escape(self.PROOF)}: cannot read it as YAML "
+                            r"\(\w+\)$", exit_code=1)
+        tree = self.tree()
+        tree.write(self.PROOF, "evidence: {}\n")
+        self.assert_rejects(tree.run(self.GATE),
+                            rf"^ERROR manifest {re.escape(self.PROOF)}: `evidence` is not a list "
+                            r"of one entry or more$", exit_code=1)
+
+    def test_control_the_run_reads_the_evidence_of_the_sidecar(self):
+        """CONTROL: the note of the entry is in the row of the rule, so the run read
+        the sidecar: another note gives another row, and the run passes."""
+        tree = self.tree()
+        text = tree.read(self.PROOF)
+        line = next(x for x in text.splitlines() if x.startswith("  note: "))
+        tree.replace(self.PROOF, line + "\n", "  note: PLANTED by detections/tests\n")
+        self.assert_accepts(tree.run(self.GATE),
+                            r"^PASS  " + self.ROW + r".* -- PLANTED by detections/tests$")
+
     def test_rejects_missing_attack_fixture(self):
         """The same defect in the other fixture: the baseline is there, and the attack
         fixture that MANIFEST names is not."""
         tree = self.tree()
         tree.remove(self.ATTACK)
         self.assertTrue(tree.exists(self.RULE) and tree.exists(self.BENIGN))
-        self.assertIn(f'"{self.ATTACK.split("fixtures/")[1]}"', tree.read(self.GATE))
+        self.assertIn(f'  attack: ../../cloud/fixtures/{self.ATTACK.split("fixtures/")[1]}\n',
+                      tree.read(self.PROOF))
         result = self.rejected_as_unproven(tree, self.MISSING.format("attack", "attack"))
         self.assertNotRegex(result.stdout, r"(?m)^PASS +\[TRR9012\b")
         self.assertNotIn("PENDING", result.stdout)
@@ -791,8 +870,10 @@ class CloudValidator(gatelib.GateCase):
             + r"1 match, 2 distant\)")
 
     SNAPSHOT_ROW = r"\[TRR9019 AWS\] aws_snapshot_or_ami_made_public\.yml: "
-    SNAPSHOT_ENTRY = ('    ("TRR9019", "T1537", "aws_snapshot_or_ami_made_public.yml",\n'
-                      '     "trr9019/attack.json", "trr9019/benign.json", "AWS",\n')
+    # The evidence entry of the rule, in its proof sidecar.
+    SNAPSHOT_PROOF = "detections/proof/T1537/aws_snapshot_or_ami_made_public.proof.yml"
+    SNAPSHOT_ENTRY = ("  attack: ../../cloud/fixtures/trr9019/attack.json\n"
+                      "  benign: ../../cloud/fixtures/trr9019/benign.json\n")
     SNAPSHOT_BENIGN = "detections/cloud/fixtures/trr9019/benign_snapshot.json"
     # The flip of the planted snapshot share to one account, which does not count.
     SNAPSHOT_FLIP = (r"^        benign record #0 is near-miss on "
@@ -832,7 +913,7 @@ class CloudValidator(gatelib.GateCase):
             tree.write("detections/cloud/fixtures/trr9019/attack_snapshot.json",
                        json.dumps(attack, indent=2) + "\n")
             entry = entry.replace("trr9019/attack.json", "trr9019/attack_snapshot.json")
-        tree.replace(self.GATE, self.SNAPSHOT_ENTRY, entry)
+        tree.replace(self.SNAPSHOT_PROOF, self.SNAPSHOT_ENTRY, entry)
         return tree, attack, image
 
     def test_rejects_near_miss_of_a_branch_that_the_attack_does_not_use(self):
@@ -1006,11 +1087,17 @@ class CloudValidator(gatelib.GateCase):
                    json.dumps(attack, indent=2) + "\n")
         tree.write("detections/cloud/fixtures/trr9999/benign.json",
                    json.dumps(benign, indent=2) + "\n")
-        tree.replace(self.GATE, "]\n\nFOLDERS = ",
-                     '    ("TRR9999", "T1078.004", "planted_correlation.yml",\n'
-                     '     "trr9999/attack.json", "trr9999/benign.json", "AWS",\n'
-                     '     "planted correlation", marker("trr9999", "userIdentity.arn")),\n'
-                     "]\n\nFOLDERS = ")
+        tree.write("detections/proof/T1078.004/planted_correlation.proof.yml",
+                   "evidence:\n"
+                   "- trr: TRR9999\n"
+                   "  provider: AWS\n"
+                   "  note: planted correlation\n"
+                   "  attack: ../../cloud/fixtures/trr9999/attack.json\n"
+                   "  benign: ../../cloud/fixtures/trr9999/benign.json\n"
+                   "  marker:\n"
+                   "    value: trr9999\n"
+                   "    fields:\n"
+                   "    - userIdentity.arn\n")
         return tree
 
     @staticmethod

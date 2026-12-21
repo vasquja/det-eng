@@ -1,8 +1,14 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9022/attack.json
+# --- TRR9022: EKS IRSA credential used off-cluster (the vetted replacement for the
+#     dropped ECS/TRR9022 slot; a trusted-marker sibling of TRR9011) ---
+- trr: TRR9022
+  provider: AWS
+  note: EKS IRSA web-identity role assumed off-cluster (exchange leg)
+  attack: ../../cloud/fixtures/trr9022/attack.json
   benign: ../../cloud/fixtures/trr9022/benign.json
   marker:
     value: trr9022

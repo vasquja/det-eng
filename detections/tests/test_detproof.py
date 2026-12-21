@@ -1,11 +1,12 @@
 """
 Gate tests, group `detproof`: detections/detproof_view.py --check-proofs, the step of
 the job `proof-sidecars` of detproof-shadow.yml. The proof sidecars of detproof
-(detections/proof/<T>/<stem>.proof.yml) must say what the registries say, and each
-decision in them must have its owner and its date.
+(detections/proof/<T>/<stem>.proof.yml) are the source of what they hold: each one
+must be for a rule, each decision in them must have its owner and its date, and the
+cloud validator must be able to read each entry of `evidence`.
 
-    ProofSidecars  the unmodified copy passes; one planted change to a registry or to a
-                   sidecar is rejected with the file and the part that disagrees
+    ProofSidecars  the unmodified copy passes; one planted change to a sidecar is
+                   rejected with the file and the part that is wrong
 
     python3 -B -m unittest discover -s detections/tests -p 'test_detproof.py' -v
 """
@@ -44,25 +45,33 @@ class ProofSidecars(gatelib.GateCase):
         sidecars = good.glob("detections/proof/*/*.proof.yml")
         self.assertGreater(len(sidecars), 0, "the copy holds no sidecar: the control is vacuous")
         self.assert_accepts(self.check(good),
-                            rf"^OK: {len(sidecars)} proof sidecar\(s\) say what the registries say")
+                            rf"^OK: {len(sidecars)} proof sidecar\(s\): each one is for a rule")
 
-    def test_rejects_evidence_changed_in_the_sidecar_only(self):
-        """The evidence of a cloud rule still has a registry (the MANIFEST of
-        validate_cloud_detections.py, which the cloud validator reads): a sidecar that
-        names another fixture disagrees with it."""
+    def test_control_evidence_has_no_registry(self):
+        """CONTROL: the sidecar is the source of the evidence of a cloud rule (the cloud
+        validator reads it), so another fixture name is not a disagreement here. The
+        cloud validator fails on a fixture that does not exist."""
         tree = self.tree()
         text = tree.read(PUBLIC)
         line = next(x for x in text.splitlines() if x.startswith("  benign: "))
         tree.replace(PUBLIC, line + "\n", line[:-len(".json")] + "-other.json\n")
+        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\): ")
+
+    def test_rejects_evidence_entry_that_the_cloud_validator_cannot_read(self):
+        tree = self.tree()
+        text = tree.read(PUBLIC)
+        line = next(x for x in text.splitlines() if x.startswith("  provider: "))
+        tree.replace(PUBLIC, line + "\n", "")
         self.assert_rejects(self.check(tree),
-                            rf"^FAIL  {PUBLIC}: evidence and the registries disagree$")
+                            rf"^FAIL  {PUBLIC}: evidence entry 1: want the keys trr, provider, "
+                            r"note, attack, benign and marker; got ")
 
     def test_control_waiver_has_no_registry(self):
         """CONTROL: the sidecar is the source of a waiver (check_sufficiency.py reads
         it), so a changed reason is not a disagreement."""
         tree = self.tree()
         tree.replace(SETNS, "container runtimes are filtered", "all is well")
-        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\) ")
+        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\): ")
 
     def test_control_budget_has_no_registry(self):
         """CONTROL: the sidecar is the source of a budget (score_benign.py reads it), so
@@ -71,7 +80,7 @@ class ProofSidecars(gatelib.GateCase):
         text = tree.read(PUBLIC)
         line = next(x for x in text.splitlines() if x.startswith("  max_hits: "))
         tree.replace(PUBLIC, line + "\n", "  max_hits: 999\n")
-        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\) ")
+        self.assert_accepts(self.check(tree), r"^OK: \d+ proof sidecar\(s\): ")
 
     def test_rejects_expected_difference_without_owner(self):
         """An expected difference has no registry (check_variants.py reads the sidecar),
@@ -108,12 +117,6 @@ class ProofSidecars(gatelib.GateCase):
         tree.write(PUBLIC, text[:start] + kept + text[end:])
         self.assert_rejects(self.check(tree), rf"^FAIL  {PUBLIC}: budget: no owner and no expires$")
 
-    def test_rejects_missing_sidecar(self):
-        tree = self.tree()
-        tree.remove(PUBLIC)
-        self.assert_rejects(self.check(tree), rf"^FAIL  {PUBLIC}: the registries hold entries for "
-                                              r"the rule, and the sidecar is missing$")
-
     def test_rejects_sidecar_for_no_rule(self):
         tree = self.tree()
         tree.write("detections/proof/T1611/no_such_rule.proof.yml", tree.read(SETNS))
@@ -121,17 +124,15 @@ class ProofSidecars(gatelib.GateCase):
                             r"^FAIL  detections/proof/T1611/no_such_rule\.proof\.yml: no rule file "
                             r"detections/sigma/T1611/no_such_rule\.yml$")
 
-    def test_write_proofs_keeps_owners_and_dates_and_needs_them_for_a_new_entry(self):
+    def test_the_view_leaves_out_the_keys_that_detproof_does_not_know(self):
+        """`--out` writes the evidence of a rule with the keys of detproof only."""
         tree = self.tree()
-        before = tree.read(SETNS)
-        result = tree.run(GATE, "--write-proofs")
-        self.assert_accepts(result, r"^Wrote \d+ proof sidecar\(s\) to detections/proof \(0 new entries, "
-                                    r"0 sidecar\(s\) removed\)\.$")
-        self.assertEqual(tree.read(SETNS), before)
-        tree.replace(SETNS, "  owner: '@vasquja'\n", "")
-        self.assert_rejects(tree.run(GATE, "--write-proofs"),
-                            r"^ERROR T1611/setns_namespace_join\.yml: waiver chokepoint is new: a "
-                            r"person names its owner and its date\. Give --owner and --expires$")
+        self.assertIn("  provider: ", tree.read(PUBLIC))
+        self.assert_accepts(tree.run(GATE, "--out", "view"), r"^Wrote view: \d+ rule\(s\), ")
+        view = tree.read("view/detections/sigma/" + PUBLIC_KEY[:-len(".yml")] + ".proof.yml")
+        self.assertIn("evidence:\n- attack: ../../cloud/fixtures/", view)
+        for key in ("trr", "provider", "note"):
+            self.assertNotRegex(view, rf"(?m)^[ -] {key}: ")
 
 
 if __name__ == "__main__":

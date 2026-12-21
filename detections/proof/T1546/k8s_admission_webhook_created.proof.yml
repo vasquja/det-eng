@@ -1,5 +1,6 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 budget:
   max_hits: 11

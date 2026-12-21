@@ -577,8 +577,9 @@ REGISTER_HINT = {
     "linux": "validate_detections.py MANIFEST (rule, atomic source, args, kernel probes)",
     "kubernetes": "validate_apiserver_detections.py MANIFEST (folder, rule, source, label, "
                   "note, emulation gate)",
-    "cloud": "validate_cloud_detections.py MANIFEST (trr, folder, rule, attack fixture, "
-             "benign fixture, provider, note, marker(...))",
+    "cloud": "`evidence` of its proof sidecar, detections/proof/<T>/<stem>.proof.yml (trr, "
+             "provider, note, attack fixture, benign fixture, marker), which is the MANIFEST "
+             "of validate_cloud_detections.py",
 }
 
 # Fields that name WHERE a technique happens (the log record's kind) or its
@@ -816,6 +817,9 @@ def load_manifests():
         except Exception as e:  # noqa: BLE001 - a broken validator must not pass silently
             errors.append(f"could not import {name}.MANIFEST: {type(e).__name__}: {e}")
             continue
+        # The cloud manifest is read from the proof sidecars: an entry that the loader
+        # refused is in no row, so it is an error here too (fail closed).
+        errors += [f"{name}: {problem}" for problem in getattr(module, "MANIFEST_PROBLEMS", ())]
         for entry in manifest:
             try:
                 key = rule_key(_entry_rule_path(module, entry))
@@ -1884,9 +1888,9 @@ def check_names(r, rule, path, entries, atomics=()):
                              "a marker()")
             r.fail("R4", "the cloud validator's gate for this rule is not a marker(substr, "
                          "*fields) (it carries no `.substr` / `.fields`), so the rename test "
-                         "cannot know which emulation name to rename. Write the gate in the "
-                         "validate_cloud_detections.py MANIFEST as marker('<a name only the "
-                         "emulation uses>', '<field>', ...)")
+                         "cannot know which emulation name to rename. Write the `marker` "
+                         "of the `evidence` entry in the proof sidecar of the rule (value: a "
+                         "name only the emulation uses; fields)")
             continue
         markers.append(entry["marker"]["substr"])
         if not entry["attack"] or not os.path.exists(entry["attack"]) or not entry["load"]:
@@ -1920,7 +1924,8 @@ def check_names(r, rule, path, entries, atomics=()):
         if problem:
             r.fail("R4", f"the cloud validator's gate declares marker("
                          f"{entry['marker']['substr']!r}, ...) but is not one: it {problem}. "
-                         "Write it as marker(...) in the validate_cloud_detections.py MANIFEST")
+                         "Write it as the `marker` of the `evidence` entry in the proof sidecar of "
+                         "the rule")
 
     # The rename test (every platform).
     keep = ()

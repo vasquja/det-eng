@@ -452,9 +452,26 @@ PascalCase — match `subjectFromWebIdentityToken`, not `SubjectFromWebIdentityT
   the allowlisted egress placeholder), RFC 2606 `example.com`, the AWS doc account
   `123456789012`, and `trr90NN-` resource names. The marker substring must appear in a
   field the rule's firing record carries.
-- Register each rule in the `MANIFEST` in `detections/validate_cloud_detections.py`:
-  `(TRR, folder, rulefile, attack.json, benign.json, provider, note, marker(substr, *fields))`.
-  The `marker()` gate checks that at least one named flattened field of a firing attack
+- Register each rule with an entry of `evidence` in its proof sidecar,
+  `detections/proof/<ATT&CK-ID>/<stem>.proof.yml` (the `MANIFEST` of
+  `detections/validate_cloud_detections.py` is the list of these entries):
+
+  ```yaml
+  evidence:
+  # why the fixtures and the marker are what they are
+  - trr: TRR90NN
+    provider: AWS            # AWS, Azure or GCP
+    note: one line for the rows of the validator
+    attack: ../../cloud/fixtures/trr90NN/attack.json
+    benign: ../../cloud/fixtures/trr90NN/benign.json
+    marker:
+      value: trr90NN-
+      fields:
+      - userIdentity.arn
+  ```
+
+  A proof sidecar is not content for the merge policy, so the pull request waits for a
+  human. The `marker` gate checks that at least one named flattened field of a firing attack
   record contains the substring. Add the entry in the change that adds the two fixtures:
   the validator has no pending state for a fixture, and a rule whose attack or benign
   fixture is missing fails the run.

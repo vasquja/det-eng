@@ -1,8 +1,15 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9016/attack.json
+# --- Round 2: TRR9016-9019 (external-cloud identity & exposure chokepoints) ---
+# Gate on the emulation's own pool name, not on 'Unauth': the rule itself keys
+# on the Cognito 'Unauth' role naming, so a marker of 'Unauth' would prove nothing.
+- trr: TRR9016
+  provider: AWS
+  note: Cognito unauthenticated (guest) identity-pool credential use
+  attack: ../../cloud/fixtures/trr9016/attack.json
   benign: ../../cloud/fixtures/trr9016/benign.json
   marker:
     value: trr9016

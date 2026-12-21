@@ -1,8 +1,12 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9017/attack_signin.json
+- trr: TRR9017
+  provider: Azure
+  note: Entra device-code authentication (companion phishing signal)
+  attack: ../../cloud/fixtures/trr9017/attack_signin.json
   benign: ../../cloud/fixtures/trr9017/benign_signin.json
   marker:
     value: TRR9017

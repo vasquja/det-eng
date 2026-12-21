@@ -1,8 +1,12 @@
-# The proof sidecar of detproof for this rule. The gates of this repository read its waivers,
-# its budget and its expected differences. `owner` and `expires` are decisions of a person.
+# The proof sidecar of detproof for this rule. The gates of this repository read it: the
+# evidence of a cloud rule, its waivers, its budget and its expected differences. `owner`
+# and `expires` are decisions of a person.
 # The check: python3 detections/detproof_view.py --check-proofs
 evidence:
-- attack: ../../cloud/fixtures/trr9014/attack.json
+- trr: TRR9014
+  provider: GCP
+  note: public IAM grant (allUsers / allAuthenticatedUsers)
+  attack: ../../cloud/fixtures/trr9014/attack.json
   benign: ../../cloud/fixtures/trr9014/benign.json
   marker:
     value: trr9014-public-exposure-demo
