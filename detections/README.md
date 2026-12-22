@@ -2536,7 +2536,10 @@ record of `splunk/attack_data` is in this repository.
 **Network time.** Each step of a request (the connection, each read) waits at most
 15 s, and the network work of a run ends 600 s after it starts: a request after that
 is `UNAVAILABLE` and makes no connection, and a request that still runs then is given
-up. An origin that does not answer costs one step for each request. A report makes at
+up. An origin that answers with HTTP 429, 500, 502, 503 or 504 is asked again after 5,
+15 and 30 s (at most four attempts, and no pause that ends after the 600 s). When all four
+fail, the file is `UNAVAILABLE`, and each later request of the run gets one attempt. An
+origin that does not answer costs one step for each request. A report makes at
 most 2 + 32 such requests (the LICENSE, the syscall table and the yml of each of the 32
 datasets; a dataset whose yml is `UNAVAILABLE` is not downloaded), so 34 x 15 s =
 510 s. The deadline caps a slow origin at 600 s, which leaves 300 s of the 15 minutes
