@@ -2280,18 +2280,21 @@ class ExternalRecordsJob(unittest.TestCase):
         LICENSE, the syscall table, the yml of each dataset), and ends before the
         deadline; the deadline leaves 300 s of the job for the other steps. The run asks
         for the excluded files after the datasets (R3b), and the deadline ends those
-        requests too: a request after it is UNAVAILABLE without a connection."""
+        requests too: a request after it is UNAVAILABLE without a connection. The pauses
+        before the new attempts of one request (BACKOFF) fit beside that sum; after a
+        request that used them all, no later request pauses."""
         consts = {}
         with open(os.path.join(gatelib.REPO, "detections", "external_records.py"),
                   encoding="utf-8") as fh:
             for node in ast.parse(fh.read()).body:
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 \
-                        and getattr(node.targets[0], "id", None) in ("TIMEOUT", "DEADLINE"):
+                        and getattr(node.targets[0], "id", None) in ("TIMEOUT", "DEADLINE", "BACKOFF"):
                     consts[node.targets[0].id] = ast.literal_eval(node.value)
         with open(os.path.join(gatelib.REPO, SOURCES), encoding="utf-8") as fh:
             datasets = len(json.load(fh)["datasets"])
-        self.assertEqual(consts, {"TIMEOUT": 15, "DEADLINE": 600})
-        self.assertLessEqual((2 + datasets) * consts["TIMEOUT"], consts["DEADLINE"])
+        self.assertEqual(consts, {"TIMEOUT": 15, "DEADLINE": 600, "BACKOFF": (5, 15, 30)})
+        self.assertLessEqual((2 + datasets) * consts["TIMEOUT"] + sum(consts["BACKOFF"]),
+                             consts["DEADLINE"])
         self.assertLessEqual(consts["DEADLINE"] + 300, self.job["timeout-minutes"] * 60)
 
     def test_the_artifact_is_the_json_report_only(self):
@@ -3062,6 +3065,66 @@ class ExternalLoaders(gatelib.GateCase):
                              r"\S+ cannot be written \(\w+Error: .*\); delete it or give another "
                              r"--cache$")
             self.assertEqual(out["write_fails_left"], ["sha256"], "the temporary file was removed")
+
+    RETRY_PROBE = (
+        "import http.server, threading, time\n"
+        "seen = []\n"
+        "class Busy(http.server.BaseHTTPRequestHandler):\n"
+        "    # /<name>/<status>/<n>: the status on the first n requests, then 200.\n"
+        "    def log_message(self, *a):\n"
+        "        pass\n"
+        "    def do_GET(self):\n"
+        "        seen.append(self.path)\n"
+        "        _, _, status, n = self.path.split('/')\n"
+        "        busy = seen.count(self.path) <= int(n)\n"
+        "        self.send_response(int(status) if busy else 200)\n"
+        "        self.end_headers()\n"
+        "        self.wfile.write(b'' if busy else b'good')\n"
+        "server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Busy)\n"
+        "threading.Thread(target=server.serve_forever, daemon=True).start()\n"
+        "base = f'http://127.0.0.1:{server.server_address[1]}'\n"
+        "def ask(path, deadline):\n"
+        "    t0 = time.monotonic()\n"
+        "    try:\n"
+        "        got = xr.fetch(base + path, 100, deadline).decode()\n"
+        "    except xr.Unavailable as e:\n"
+        "        got = 'Unavailable: ' + str(e).replace(base, '')\n"
+        "    return [got, seen.count(path), time.monotonic() - t0]\n"
+        "xr.BACKOFF = (0.05, 0.1, 0.15)\n"
+        "out = {p: ask(p, xr.Deadline(30, 5)) for p in ARGS[0]}\n"
+        "run = xr.Deadline(30, 5)\n"
+        "out['run'] = [ask(p, run) for p in ('/a/429/1', '/b/429/9', '/c/429/1', '/d/429/0')]\n"
+        "xr.BACKOFF = (60,)\n"
+        "out['late'] = ask('/late/429/1', xr.Deadline(30, 5))\n"
+        "print(json.dumps(out))\n")
+
+    def test_a_busy_origin_gets_new_attempts_and_then_fails(self):
+        """xr.fetch() against a server of the probe on 127.0.0.1 that answers with a
+        status of RETRY_STATUS: a new attempt after each pause of BACKOFF, and UNAVAILABLE
+        when each attempt gets one (so --enforce still fails). Another status gets one
+        attempt. After a request that used all its attempts, a later request of the run
+        gets one; a pause that would end after the deadline is not started."""
+        clears = ["/once/429/1", "/thrice/503/3", "/bad/500/1", "/gateway/502/1", "/slow/504/1"]
+        fails = {"/always/429/9": ("HTTP 429 from /always/429/9 (4 attempt(s))", 4),
+                 "/gone/404/1": ("HTTP 404 from /gone/404/1", 1),
+                 "/refused/403/1": ("HTTP 403 from /refused/403/1", 1)}
+        out = probe(self.good(), self.RETRY_PROBE, [*clears, *fails],
+                    env={"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"})
+        for path in clears:
+            with self.subTest(path):
+                self.assertEqual(out[path][:2], ["good", int(path[-1]) + 1])
+        for path, (message, asked) in fails.items():
+            with self.subTest(path):
+                self.assertEqual(out[path][:2], ["Unavailable: " + message, asked])
+        self.assertGreaterEqual(out["/always/429/9"][2], 0.3, "the pauses of BACKOFF")
+        self.assertEqual([r[:2] for r in out["run"]], [
+            ["good", 2],
+            ["Unavailable: HTTP 429 from /b/429/9 (4 attempt(s))", 4],
+            ["Unavailable: HTTP 429 from /c/429/1 (1 attempt(s))", 1],
+            ["good", 1]])
+        self.assertEqual(out["late"][:2],
+                         ["Unavailable: HTTP 429 from /late/429/1 (1 attempt(s))", 1])
+        self.assertLess(out["late"][2], 20, "a pause that ends after the deadline")
 
     DEADLINE_PROBE = (
         "import http.server, os, threading, time\n"

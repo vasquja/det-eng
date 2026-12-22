@@ -8,7 +8,8 @@ The gate check_external_records.py uses this module. It holds what a later reade
   load_sources() / lint_sources()   detections/external/SOURCES.json and its rules
   load_syscalls()                   detections/external/syscalls_x86_64.json
   Cache, obtain()                   the content-addressed cache and the fixed origins
-  Deadline, fetch()                 the network time of a run (TIMEOUT, DEADLINE)
+  Deadline, fetch()                 the network time of a run (TIMEOUT, DEADLINE) and
+                                    the new attempts after a 429 or a 5xx (BACKOFF)
   check_yml()                       a dataset's yml at the commit against its entry
                                     (an `unnamed` entry: the yml must not name the file)
   check_procedure()                 its procedure label against the yml and the
@@ -74,6 +75,13 @@ MAX_BYTES = 50 * 1024 * 1024        # no file larger than this is fetched or rea
 # (test_external.py, ExternalRecordsJob, checks the sums).
 TIMEOUT = 15
 DEADLINE = 600
+# An origin that answers with one of these statuses is busy or limits the rate, and a
+# later request can succeed (on 2026-12-21 one HTTP 429 from raw.githubusercontent.com
+# failed the weekly run). fetch() asks again after each pause of BACKOFF, so a request
+# gets at most 1 + len(BACKOFF) attempts. An origin that does not answer (a timeout, a
+# network error) gets one attempt: the sum above stays correct.
+RETRY_STATUS = (429, 500, 502, 503, 504)
+BACKOFF = (5, 15, 30)               # seconds before attempt 2, 3 and 4
 
 FORMATS = ("cloudtrail-json", "azure-monitor-json", "k8s-audit-json", "auditd-raw")
 PRODUCTS = ("aws", "azure", "gcp", "kubernetes", "linux")
@@ -115,6 +123,10 @@ class HashMismatch(Fault):
 
 class Unavailable(Exception):
     """A pinned file that could not be read: not in the cache, and no download."""
+
+
+class Busy(Unavailable):
+    """The origin answered with a status of RETRY_STATUS."""
 
 
 # ---- SOURCES.json ------------------------------------------------------------------
@@ -557,12 +569,14 @@ class _SameHost(urllib.request.HTTPRedirectHandler):
 class Deadline:
     """The network time of one run: `total` seconds from now (DEADLINE), and `timeout`
     seconds for each step of a request (TIMEOUT). None: the value of the module when
-    the deadline is made."""
+    the deadline is made. `busy` is True after a request got a status of RETRY_STATUS
+    on its last attempt: each later request of the run then gets one attempt."""
 
     def __init__(self, total=None, timeout=None):
         self.total = DEADLINE if total is None else total
         self.timeout = TIMEOUT if timeout is None else timeout
         self.end = time.monotonic() + self.total
+        self.busy = False
 
     def left(self):
         return self.end - time.monotonic()
@@ -574,8 +588,23 @@ def fetch(url, limit, deadline=None):
     Unavailable when the deadline of the run has passed (the request makes no
     connection), when a step of the request waits longer than deadline.timeout, and
     when the request still runs at the deadline (the run does not wait for it).
+    A status of RETRY_STATUS gets a new attempt after each pause of BACKOFF that ends
+    before the deadline; on the last attempt it is Unavailable too (Busy).
     deadline None: a deadline for this request alone."""
     deadline = deadline or Deadline()
+    pauses = () if deadline.busy else BACKOFF
+    for n, pause in enumerate((*pauses, None), 1):
+        try:
+            return _attempt(url, limit, deadline)
+        except Busy as e:
+            if pause is None or deadline.left() <= pause:
+                deadline.busy = True
+                raise Busy(f"{e} ({n} attempt(s))") from None
+            time.sleep(pause)
+
+
+def _attempt(url, limit, deadline):
+    """One request of fetch(): Busy when a new attempt can succeed."""
     left = deadline.left()
     if left <= 0:
         raise Unavailable(f"{url}: not requested: the network deadline of the run "
@@ -607,7 +636,8 @@ def _get(url, limit, timeout):
     except Unavailable:
         raise
     except urllib.error.HTTPError as e:
-        raise Unavailable(f"HTTP {e.code} from {url}") from None
+        kind = Busy if e.code in RETRY_STATUS else Unavailable
+        raise kind(f"HTTP {e.code} from {url}") from None
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", None) or e
         raise Unavailable(f"{url}: {type(e).__name__}: {reason}") from None
