@@ -21,6 +21,11 @@ name: detproof-shadow
 # gate here: read it, and do not change a rule, a case or a sidecar to make the two
 # agree.
 #
+# The job detproof-planted is a shadow too, on bad changes: detections/detproof_planted.py
+# plants a set of them, one at a time, in a copy, and runs the benign gate here and the
+# benign gate of detproof on each. The job is red when a result is not the declared one.
+# It is a job of its own, so that it does not change the result of detproof-shadow.
+#
 # The job proof-sidecars is NOT a shadow: it is a hard gate. The proof sidecars of
 # detections/proof hold the evidence of each cloud rule, and the waivers, the budget
 # and the expected differences of each rule with the owner and the date of each
@@ -125,4 +130,39 @@ jobs:
             tail -n 60 "$RUNNER_TEMP/detproof.out" 2>/dev/null || echo '(no output captured)'
             echo '```'
             echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  detproof-planted:
+    name: detproof-planted
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Install requirements and detproof
+        run: |
+          pip install --quiet -r detections/requirements.txt
+          pip install --quiet -r detections/requirements-detproof.txt
+
+      - name: Plant bad changes and compare the two benign gates
+        shell: bash
+        run: |
+          # shell: bash enables pipefail, so tee does not mask the exit code.
+          python3 detections/detproof_planted.py | tee "$RUNNER_TEMP/planted.out"
+
+      - name: Publish the result to the job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### Bad changes: the benign gate here and in detproof'
+            echo ''
+            echo '```'
+            cat "$RUNNER_TEMP/planted.out" 2>/dev/null || echo '(no output captured)'
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

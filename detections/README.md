@@ -1144,6 +1144,25 @@ Limits of the shadow run:
 - detproof is pinned by commit in
   [`requirements-detproof.txt`](requirements-detproof.txt).
 
+### The two benign gates on bad changes
+
+The rules of this repository pass, so the shadow run shows that the two sides accept
+the same rules. [`detproof_planted.py`](detproof_planted.py) shows what they reject,
+for the benign gate (the first gate that goes: roadmap item T9, step 3):
+
+```bash
+python3 detections/detproof_planted.py   # exit 1 when a result is not the declared one
+```
+
+It scores a bad variant for each item and each `not` of each rule on both sides, and
+compares the verdicts and the hits. Then it plants one bad change at a time (a noisy
+rule, a budget that does not hold, a stale snapshot, a changed corpus) and runs the
+commands of CI and `detproof check` on it. A plant that this repository rejects and
+detproof accepts is in the table `OPEN` of the script, with its cause: that check is
+lost when the benign gate here goes, unless its cause is dealt with first. The job
+`detproof-planted` of the shadow workflow runs the script, and it fails no pull
+request.
+
 ## Gate tests (the gates test themselves)
 
 The checks in this directory, the validators and the lints decide if a detection
