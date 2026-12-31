@@ -171,6 +171,7 @@ python3 detections/detproof_view.py --check-proofs   # CI: proof-sidecars (a har
 python3 detections/detproof_view.py --out /tmp/view   # a detproof project of this repository
 detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
 python3 detections/detproof_view.py --compare /tmp/detproof.json   # exit 1 when a result differs
+python3 detections/detproof_planted.py   # bad changes: what the benign gate here and that of detproof reject
 
 # Kubernetes platforms (offline): audit-policy simulator and provider field mappings.
 # After a Kubernetes rule, case, lab policy or MANIFEST change: --update / --write.

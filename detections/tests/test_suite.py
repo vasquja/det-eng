@@ -743,6 +743,8 @@ class SoftSteps(unittest.TestCase):
                "Build the detproof project from this repository"),
               ("detproof-shadow.yml", "detproof-shadow",
                "Compare with the gates of this repository"),
+              ("detproof-shadow.yml", "detproof-planted",
+               "Plant bad changes and compare the two benign gates"),
               ("validate-apiserver-detections.yml", "validate",
                "Score the pre-emulation log as a live benign slice (shadow)")]
 
