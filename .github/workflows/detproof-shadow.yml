@@ -10,8 +10,12 @@ name: detproof-shadow
 #   1. detections/detproof_view.py --out builds a detproof project in a temp folder:
 #      copies of the rules, cases and fixtures, the expanded benign corpus, and for
 #      each rule its committed proof sidecar (detections/proof/).
+#      On a pull request it also commits the view of the base branch there, as the base
+#      that detproof compares with.
 #   2. `detproof check` runs its seven gates on that project (cases, sufficiency,
-#      evidence, benign, regex lint, variants, null safety).
+#      evidence, benign, regex lint, variants, null safety). The benign gate also checks
+#      that the score snapshot is current and, on a pull request, that no rule raises
+#      more benign hits than on the base.
 #   3. detections/detproof_view.py --compare runs the gates of this repository and
 #      prints each rule and gate on which the two disagree.
 #
@@ -73,6 +77,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # the base branch of a pull request
 
       - uses: actions/setup-python@v5
         with:
@@ -85,15 +91,27 @@ jobs:
           pip install --quiet google-re2==1.1.20251105
           pip install --quiet -r detections/requirements-detproof.txt
 
+      - name: Check out the base of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git worktree add --detach "$RUNNER_TEMP/base-tree" "$BASE_SHA"
+
       - name: Build the detproof project from this repository
-        run: python3 detections/detproof_view.py --out "$RUNNER_TEMP/detproof-view"
+        shell: bash
+        run: |
+          base=()
+          if [ -d "$RUNNER_TEMP/base-tree" ]; then base=(--base "$RUNNER_TEMP/base-tree"); fi
+          python3 detections/detproof_view.py --out "$RUNNER_TEMP/detproof-view" "${base[@]}"
 
       - name: Run detproof
         id: detproof
         shell: bash
         run: |
           # shell: bash enables pipefail, so tee does not mask the exit code.
-          detproof check --config "$RUNNER_TEMP/detproof-view/detproof.toml" \
+          base=()
+          if [ -d "$RUNNER_TEMP/base-tree" ]; then base=(--base-ref HEAD); fi
+          detproof check --config "$RUNNER_TEMP/detproof-view/detproof.toml" "${base[@]}" \
             --report-json "$RUNNER_TEMP/detproof.json" | tee "$RUNNER_TEMP/detproof.out"
 
       - name: Compare with the gates of this repository
@@ -105,7 +123,9 @@ jobs:
             echo "::warning title=detproof-shadow::detproof wrote no report; see the step 'Run detproof'"
             exit 1
           fi
-          if ! python3 detections/detproof_view.py --compare "$RUNNER_TEMP/detproof.json" \
+          base=()
+          if [ -d "$RUNNER_TEMP/base-tree" ]; then base=(--base "$RUNNER_TEMP/base-tree"); fi
+          if ! python3 detections/detproof_view.py --compare "$RUNNER_TEMP/detproof.json" "${base[@]}" \
               | tee "$RUNNER_TEMP/compare.out"; then
             echo "::warning title=detproof-shadow::detproof and the gates of this repository disagree; see the job summary"
             exit 1

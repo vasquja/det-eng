@@ -1137,9 +1137,16 @@ Limits of the shadow run:
   and `--out` stops when a sidecar holds one.
 - The comparison is one status for each rule and gate. It does not compare the text
   of a failure.
-- The checks that need a base branch (the ratchet, the change proof, the scores of
-  the base) and the stale check of `benign/scores.json` are not in the shadow run.
-  The live labs, the external records and the Kubernetes platform checks are not in
+- The ratchet and the change proof, which need a base branch, are not compared. The
+  benign gate is: on a pull request the view holds the base (`--out DIR --base TREE`),
+  and a rule that raises more hits than there must fail on both sides. So must a stale
+  `benign/scores.json`; the view holds it in the format of detproof.
+- A budget that is raised in the same change as the noise gives a difference: the
+  ratchet here fails each rise, so that a person merges by hand, and detproof takes
+  the changed budget as the acceptance.
+- detproof does not record who made a hit. A change that moves the actors of a rule
+  and not its hits makes the snapshot stale here and not there.
+- The live labs, the external records and the Kubernetes platform checks are not in
   detproof.
 - detproof is pinned by commit in
   [`requirements-detproof.txt`](requirements-detproof.txt).

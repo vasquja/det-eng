@@ -134,6 +134,34 @@ class ProofSidecars(gatelib.GateCase):
         for key in ("trr", "provider", "note"):
             self.assertNotRegex(view, rf"(?m)^[ -] {key}: ")
 
+    def test_the_view_holds_the_committed_score_snapshot(self):
+        """`--out` writes detections/benign/scores.json as it is committed, in the format
+        of detproof. A wrong number goes into the view, so that detproof can find it, and a
+        slice whose entry is not true does not get the digest that detproof computes."""
+        tree = self.tree()
+        self.assert_accepts(tree.run(GATE, "--out", "good"), r"^Wrote good: \d+ rule\(s\), ")
+        self.assertIn('benign_scores = "benign/scores.json"\n', tree.read("good/detproof.toml"))
+        good = tree.read_json("good/benign/scores.json")
+        committed = tree.read_json("detections/benign/scores.json")
+        rule, view_rule = PUBLIC_KEY, "detections/sigma/" + PUBLIC_KEY
+        self.assertGreater(committed["rules"][rule]["hits"], 0, "the plant would change nothing")
+        self.assertEqual({key: entry["hits"] for key, entry in good["rules"].items()},
+                         {"detections/sigma/" + key: entry["hits"]
+                          for key, entry in committed["rules"].items()})
+        name = sorted(committed["slices"])[0]
+
+        def plant(doc):
+            doc["rules"][rule]["hits"] = 0
+            doc["slices"][name]["events"] += 1
+            return doc
+
+        tree.edit_json("detections/benign/scores.json", plant)
+        self.assert_accepts(tree.run(GATE, "--out", "bad"), r"^Wrote bad: \d+ rule\(s\), ")
+        bad = tree.read_json("bad/benign/scores.json")
+        self.assertEqual(bad["rules"][view_rule]["hits"], 0)
+        self.assertEqual(bad["slices"][name]["sha256"], committed["slices"][name]["digest"])
+        self.assertNotEqual(bad["slices"][name], good["slices"][name])
+
 
 if __name__ == "__main__":
     unittest.main()

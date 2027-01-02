@@ -15,8 +15,9 @@ script reads this repository, writes nothing in it, and decides nothing.
              snapshot, a changed corpus. "here" is `rejects` when one of the commands of
              CI rejects the copy: score_benign.py --check --enforce, score_benign.py
              --baseline-scores (the base is this repository) or detproof_view.py
-             --check-proofs. "detproof" is `rejects` when `detproof check` fails on the
-             view of the copy, as the shadow run makes it (only the benign gate is on).
+             --check-proofs. "detproof" is `rejects` when `detproof check --base-ref`
+             fails on the view of the copy, as the shadow run of a pull request makes it
+             (only the benign gate is on; the base is this repository).
 
 A plant that this repository rejects and detproof accepts is a check that is lost when
 the gate here goes. Each one that is known is in OPEN, with its cause. The script exits
@@ -49,16 +50,11 @@ QUIET = "T1036.005/k8s_pod_controller_name_mimicry"     # a rule with no hit and
 NOISY = "detections/tests/known_bad/quality/over_budget/k8s_any_get.yml"
 OTHER_GATES = ("cases", "sufficiency", "evidence", "regex_lint", "variants", "null_safety")
 
-SNAPSHOT = "the view gives detproof no score snapshot (`benign_scores`) and no base to compare with"
 # {plant: why detproof accepts what this repository rejects}
 OPEN = {
-    "noisier_inside_its_budget": SNAPSHOT,
-    "noisier_and_snapshot_not_updated": SNAPSHOT,
-    "snapshot_edited_by_hand": SNAPSHOT,
-    "corpus_slice_removed": SNAPSHOT,
     "budget_raised_with_the_noise": "the ratchet here fails each rise, so that a person merges "
-                                    "by hand; " + SNAPSHOT + ", and with them detproof takes "
-                                    "a budget change in the same change as the acceptance",
+                                    "by hand; detproof takes a budget change in the same "
+                                    "change as the acceptance",
     "expired_budget_of_a_quiet_rule": "detproof warns: the rule passes with no budget",
     "stale_unscored": "detproof warns: the rule is scored, and it is within its budget",
     "budget_reason_without_a_class": "the two classes of a reason are a convention of this "
@@ -119,8 +115,9 @@ class Copy:
         if done.returncode:
             raise SystemExit(f"ERROR the snapshot of a plant cannot be written:\n{done.stdout}")
 
-    def detproof(self):
-        """The result of `detproof check` on the view, with only the benign gate on."""
+    def detproof(self, base=None):
+        """The result of `detproof check` on the view, with only the benign gate on. With
+        `base`, a view that base_view() made, detproof also compares the two."""
         built = self.python("detections/detproof_view.py", "--out", "view")
         if built.returncode:
             raise SystemExit(f"ERROR the view of a plant cannot be built:\n{built.stderr}")
@@ -128,8 +125,11 @@ class Copy:
         for gate in OTHER_GATES:
             config = config.replace(f"\n{gate} = true", f"\n{gate} = false")
         self.write("view/detproof.toml", config)
+        if base:
+            shutil.copytree(os.path.join(base, ".git"), self.path("view/.git"))
         done = self.run("detproof", "check", "--config", "view/detproof.toml",
-                        "--report-json", "report.json")
+                        "--report-json", "report.json",
+                        *(("--base-ref", "HEAD") if base else ()))
         if "Traceback" in done.stderr:
             raise SystemExit(f"ERROR detproof stopped:\n{done.stderr}")
         return done
@@ -312,7 +312,15 @@ PLANTS = (new_rule_over_budget, noisier_than_its_budget, noisier_inside_its_budg
           budget_reason_cites_no_defect)
 
 
-def run_plant(plant):
+def base_view(out):
+    """The view of this repository with this repository as its base: its commit HEAD is the
+    base of each plant. Made one time, because each plant has the same base."""
+    subprocess.run([sys.executable, "-B", os.path.join(HERE, "detproof_view.py"), "--out", out,
+                    "--base", REPO], check=True, stdout=subprocess.DEVNULL)
+    return out
+
+
+def run_plant(plant, base):
     """(does this repository reject the plant?, does detproof?)"""
     with tempfile.TemporaryDirectory() as root:
         tree = Copy(root)
@@ -324,7 +332,7 @@ def run_plant(plant):
         for done in own:
             if "Traceback" in done.stderr:
                 raise SystemExit(f"ERROR {plant.__name__}: a gate stopped:\n{done.stderr}")
-        return any(done.returncode for done in own), tree.detproof().returncode != 0
+        return any(done.returncode for done in own), tree.detproof(base).returncode != 0
 
 
 def main():
@@ -335,9 +343,10 @@ def main():
     wrong = 0
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool, \
             tempfile.TemporaryDirectory() as root:
-        scored = pool.submit(run_variants, root)
-        results = {p.__name__: r for p, r in zip((CONTROL, *PLANTS),
-                                                 pool.map(run_plant, (CONTROL, *PLANTS)))}
+        scored = pool.submit(run_variants, os.path.join(root, "variants"))
+        base = base_view(os.path.join(root, "base"))
+        results = {p.__name__: r for p, r in zip(
+            (CONTROL, *PLANTS), pool.map(lambda p: run_plant(p, base), (CONTROL, *PLANTS)))}
         count, both, differences = scored.result()
 
     print(f"{count} bad variant(s) of the rules: {both} rejected by both, "
