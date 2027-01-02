@@ -37,28 +37,43 @@ them out of the view.
     DIR/detections/sigma/<T>/<stem>.proof.yml   its committed proof sidecar (a copy)
     DIR/detections/cloud/fixtures/...           the cloud fixtures (a copy)
     DIR/benign/<slice id>.json, .slice.yml      the expanded benign corpus
+    DIR/benign/scores.json                      detections/benign/scores.json in the
+                                                format of detproof
 
 The paths of the rules are the paths of this repository, so a line of detproof names
 the file that a person opens here.
 
+`--out DIR --base TREE` also makes DIR a repository of git whose commit HEAD is the view of
+TREE, a checkout of the base branch (the view that the script of TREE writes). Then
+`detproof check --base-ref HEAD` compares the two, as it does for a pull request.
+
 `--compare REPORT` reads the JSON report of `detproof check --report-json` on the view
 and runs the gates of this repository in this process. It prints each rule and gate on
-which the two disagree (pass, warn or fail), and exits 1 when one disagrees.
+which the two disagree (pass, warn or fail), and exits 1 when one disagrees. The benign
+gate holds two checks beside the budgets: the score snapshot is current (one result for
+the whole project), and, with `--base TREE`, no rule raises more hits than on the base.
 
 Usage:
     python3 detections/detproof_view.py --check-proofs
     python3 detections/detproof_view.py --out /tmp/view
     detproof check --config /tmp/view/detproof.toml --report-json /tmp/detproof.json
     python3 detections/detproof_view.py --compare /tmp/detproof.json
+
+    # as a pull request, with a checkout of its base branch:
+    python3 detections/detproof_view.py --out /tmp/view --base /tmp/base-tree
+    detproof check --config /tmp/view/detproof.toml --base-ref HEAD --report-json /tmp/detproof.json
+    python3 detections/detproof_view.py --compare /tmp/detproof.json --base /tmp/base-tree
 """
 
 import argparse
 import contextlib
 import glob
+import hashlib
 import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -71,6 +86,7 @@ sys.path.insert(0, os.path.join(REPO, ".github", "scripts"))
 
 import benign_corpus  # noqa: E402
 import check_sufficiency  # noqa: E402
+import score_benign  # noqa: E402
 import validate_cloud_detections as cloud  # noqa: E402
 
 SIGMA = os.path.join(HERE, "sigma")
@@ -86,6 +102,11 @@ DETPROOF_EVIDENCE = ("attack", "benign", "marker")
 DETPROOF_WAIVERS = ("chokepoint", "presence", "naming")
 # The literal starts of check_sufficiency.EMULATION_NAME (trr9\d{3}|deteng_).
 EMULATION_NAMES = ["trr9", "deteng_"]
+SCORES = os.path.join("detections", "benign", "scores.json")
+# The snapshot in the view, and the name of its one result in the comparison.
+VIEW_SCORES = "benign/scores.json"
+# The first line of a snapshot of detproof, which compares the whole text.
+SCORES_DOC = "Written by `detproof scores --write`. Do not edit by hand."
 GATES = ("cases", "sufficiency", "evidence", "benign", "regex_lint", "variants", "null_safety")
 
 
@@ -149,6 +170,19 @@ def _toml(value):
     return json.dumps(value, ensure_ascii=False)      # a JSON string or list is TOML too
 
 
+def _logsource(key):
+    """The logsource of a rule file: that of its first document that has one (the
+    correlation document of a correlation file has none). None: the file has none, and
+    detproof and the gates here report it."""
+    try:
+        with open(os.path.join(SIGMA, key), encoding="utf-8") as fh:
+            docs = list(yaml.safe_load_all(fh))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return None
+    return next((d["logsource"] for d in docs
+                 if isinstance(d, dict) and isinstance(d.get("logsource"), dict)), None)
+
+
 def config():
     surface = sorted(check_sufficiency.SURFACE_FIELDS)
     constants = [c.value for c in check_sufficiency.FIXTURE_CONSTANTS]
@@ -156,6 +190,12 @@ def config():
         "# Written by detections/detproof_view.py. Do not edit: change this repository.",
         f'rules = ["{RULES}/*/*.yml"]',
         'benign_corpus = "benign"',
+        f'benign_scores = "{VIEW_SCORES}"',
+        # With a base, detproof also compares the checks and the logic of each rule. The
+        # comparison does not read these two: check_sufficiency.py --baseline and
+        # check_mutants.py decide them here.
+        'sufficiency_ratchet = "report"',
+        'change_proof = "report"',
         f"surface_fields = {_toml(surface)}",
         f"emulation_names = {_toml(EMULATION_NAMES)}",
         f"environment_constants = {_toml(constants)}",
@@ -166,12 +206,88 @@ def config():
     return "\n".join(lines) + "\n"
 
 
-def build(out):
+def detproof_scores(old, slices, keys):
+    """The committed snapshot `old` (detections/benign/scores.json) in the format of
+    detproof. It holds what is COMMITTED, not what is true now, so that detproof finds a
+    stale snapshot by itself. The digest of a slice has another form there: an entry that
+    is the slice as it is now gets the digest of detproof, and each other entry keeps the
+    digest of this repository, which detproof does not find. `keys` are the rules of the
+    view: detproof lists a rule that no slice reads, and the snapshot of this repository
+    does not."""
+    now = score_benign.snapshot({}, slices)
+    by_id = {s.id: s for s in slices}
+    out = {"_doc": SCORES_DOC, "schema": 1, "slices": {}, "rules": {}}
+    for name, entry in old.get("slices", {}).items():
+        current = (entry == now["slices"].get(name)
+                   and old.get("corpus_digest") == now["corpus_digest"])
+        out["slices"][name] = {
+            "records": entry.get("events"), "logsource": entry.get("logsource"),
+            "sha256": (_detproof_digest(by_id[name].events) if current
+                       else entry.get("digest"))}
+    for key, entry in old.get("rules", {}).items():
+        out["rules"][f"{RULES}/{key}"] = {
+            "records": entry.get("events"), "hits": entry.get("hits"),
+            "rate_per_10k": entry.get("rate_per_10k"), "slices": entry.get("slices")}
+    for key in sorted(set(keys) - set(old.get("rules", {}))):
+        logsource = _logsource(key)
+        if logsource and not any(score_benign.reads(s.logsource, logsource) for s in slices):
+            out["rules"][f"{RULES}/{key}"] = {"scored": False}
+    return out
+
+
+def _detproof_digest(events):
+    """The digest of the records of a slice, as detproof makes it (scores.py)."""
+    text = json.dumps(events, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _committed_scores(tree):
+    """detections/benign/scores.json of a tree; {} when it cannot be read, as
+    score_benign.py --check reads it: then the snapshot is stale."""
+    try:
+        with open(os.path.join(tree, SCORES), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_scores(out, tree, slices, keys=()):
+    old = _committed_scores(tree)
+    with open(os.path.join(out, VIEW_SCORES), "w", encoding="utf-8") as fh:
+        json.dump(detproof_scores(old, slices, keys), fh, indent=2, sort_keys=True,
+                  ensure_ascii=False)
+        fh.write("\n")
+
+
+def build_base(out, tree):
+    """Make `out` a repository of git whose one commit is the view of the base `tree`. The
+    script of the base writes that view; its snapshot is written here, because the script
+    of an older base does not write one."""
+    script = os.path.join(tree, "detections", "detproof_view.py")
+    made = subprocess.run([sys.executable, "-B", script, "--out", out], capture_output=True,
+                          text=True, check=False)
+    if made.returncode:
+        raise SystemExit(f"ERROR the view of the base {tree} cannot be written:\n"
+                         f"{made.stdout}{made.stderr}")
+    _write_scores(out, tree, benign_corpus.load_corpus())
+    for command in (["init", "--quiet"], ["add", "--all", "--force"],
+                    ["-c", "user.name=view", "-c", "user.email=view@example.com", "-c",
+                     "commit.gpgsign=false", "commit", "--quiet", "--message", "base"]):
+        subprocess.run(["git", "-C", out, *command], check=True)
+    for name in os.listdir(out):
+        if name != ".git":
+            path = os.path.join(out, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+
+def build(out, base=None):
     """Write the view to the folder `out` (made new). Returns (rules, sidecars, slices)."""
     if os.path.exists(out):
         if os.listdir(out):
             raise SystemExit(f"ERROR {out} is not empty: give a new folder")
     os.makedirs(out, exist_ok=True)
+    if base:
+        build_base(out, base)
     keys = rule_keys()
     found = committed()
     unknown = sorted(set(found) - set(keys))
@@ -209,6 +325,7 @@ def build(out):
         with open(os.path.join(out, "benign", f"{s.id}.slice.yml"), "w", encoding="utf-8") as fh:
             yaml.safe_dump({"id": s.id, "logsource": s.logsource, "records": f"{s.id}.json"},
                            fh, sort_keys=False)
+    _write_scores(out, REPO, slices, keys)
     with open(os.path.join(out, "detproof.toml"), "w", encoding="utf-8") as fh:
         fh.write(config())
     return len(keys), len(found), len(slices)
@@ -246,13 +363,14 @@ def _rule_of(entry):
     return entry if isinstance(entry, str) else entry.get("rule")
 
 
-def own_results():
-    """{gate: {rule key: 'pass' | 'warn' | 'fail'}} from the gates of this repository."""
+def own_results(base=None):
+    """{gate: {rule key: 'pass' | 'warn' | 'fail'}} from the gates of this repository. The
+    benign gate also holds the result of the score snapshot, by its name in the view. With
+    `base`, a rule that raises more benign hits than in the snapshot of that tree fails."""
     import check_null_safety
     import check_sigma_regex
     import check_variants
     import rule_cases
-    import score_benign
 
     keys = rule_keys()
     out = {gate: {} for gate in GATES}
@@ -282,6 +400,12 @@ def own_results():
         out["benign"][key] = ("fail" if key in over["enforce"] or key in not_exempt
                               else "warn" if key in over["shadow"] else "pass")
     del exempt      # a rule that is unscored with a reason passes in both
+    stale = score_benign.diff_snapshots(_committed_scores(REPO), doc["snapshot"])
+    out["benign"][VIEW_SCORES] = "fail" if stale else "pass"
+    if base:
+        before = score_benign.load_baseline(os.path.join(base, SCORES))
+        for key, _old, _new in score_benign.baseline_rises(before, doc["snapshot"]["rules"]):
+            out["benign"][key] = "fail"
 
     for key in keys:
         code = _quiet(check_sigma_regex.main, [os.path.join(SIGMA, key)])
@@ -303,12 +427,15 @@ def detproof_results(report):
     """{gate: {rule key: status}} from the JSON report of detproof. A rule that a gate
     skips (no cases, no evidence) is left out, as in own_results()."""
     out = {gate: {} for gate in GATES}
+    # detproof reports the snapshot only when it is stale.
+    out["benign"][VIEW_SCORES] = "pass"
     prefix = RULES + "/"
     for result in report["results"]:
         gate, name, status = result["gate"], result["file"], result["status"]
-        if gate not in out or status == "skip" or not name.startswith(prefix):
+        snapshot = gate == "benign" and name == VIEW_SCORES
+        if gate not in out or status == "skip" or not (snapshot or name.startswith(prefix)):
             continue
-        key = name[len(prefix):]
+        key = name if snapshot else name[len(prefix):]
         order = ("pass", "warn", "fail")
         if order.index(status) > order.index(out[gate].get(key, "pass")):
             out[gate][key] = status
@@ -317,15 +444,15 @@ def detproof_results(report):
     return out
 
 
-def compare(report_path):
+def compare(report_path, base=None):
     with open(report_path, encoding="utf-8") as fh:
         report = json.load(fh)
-    theirs, ours = detproof_results(report), own_results()
+    theirs, ours = detproof_results(report), own_results(base)
     differences = 0
     for gate in GATES:
         keys = sorted(set(ours[gate]) | set(theirs[gate]))
         same = sum(1 for k in keys if ours[gate].get(k) == theirs[gate].get(k))
-        print(f"{gate:<12} {same}/{len(keys)} rule(s) with the same result")
+        print(f"{gate:<12} {same}/{len(keys)} result(s) are the same")
         for key in keys:
             a, b = ours[gate].get(key, "not judged"), theirs[gate].get(key, "not judged")
             if a != b:
@@ -351,7 +478,13 @@ def main():
     group.add_argument("--check-proofs", action="store_true",
                        help="exit 1 when a sidecar of detections/proof is for no rule or "
                             "holds a decision without its owner or its date")
+    ap.add_argument("--base", metavar="TREE",
+                    help="a checkout of the base branch: with --out, the view of it is the "
+                         "commit HEAD of the project; with --compare, a rule that raises more "
+                         "benign hits than there fails here")
     args = ap.parse_args()
+    if args.base and args.check_proofs:
+        ap.error("--base goes with --out or --compare")
     if args.check_proofs:
         problems = check_proofs()
         for line in problems:
@@ -364,11 +497,12 @@ def main():
               "decision has its owner and its date.")
         return 0
     if args.out:
-        rules, sidecars, slices = build(os.path.abspath(args.out))
+        rules, sidecars, slices = build(os.path.abspath(args.out),
+                                        args.base and os.path.abspath(args.base))
         print(f"Wrote {args.out}: {rules} rule(s), {sidecars} proof sidecar(s), {slices} benign "
               "slice(s).")
         return 0
-    return compare(args.compare)
+    return compare(args.compare, args.base)
 
 
 if __name__ == "__main__":
